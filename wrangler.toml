@@ -1,3 +1,4 @@
+# wrangler.toml
 name = "anime-night"
 main = "worker.js"
 compatibility_date = "2026-12-06"
