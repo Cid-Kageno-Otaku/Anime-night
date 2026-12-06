@@ -7,3 +7,6 @@ compatibility_date = "2026-12-06"
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
+[[d1_databases]]
+binding = "DB"
+database_id = "c88c1e23-616e-488c-8207-9696fa565080"
