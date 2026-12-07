@@ -76,6 +76,24 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS youtube_video_sources (
     id TEXT PRIMARY KEY, channel_id TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
     created_by TEXT NOT NULL, created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS user_follows (
+    follower_id TEXT NOT NULL, followed_id TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY (follower_id, followed_id), CHECK (follower_id <> followed_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS user_notifications (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, actor_id TEXT, kind TEXT NOT NULL,
+    message TEXT NOT NULL, target_type TEXT, target_id TEXT, is_read INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS direct_messages (
+    id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL,
+    content TEXT NOT NULL, created_at TEXT NOT NULL, read_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS email_outbox (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, to_email TEXT NOT NULL,
+    subject TEXT NOT NULL, text_body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
+    created_at TEXT NOT NULL
   )`
 ];
 
@@ -191,6 +209,15 @@ async function setup(db) {
   if (!userColumns.results.some(column => column.name === "display_name")) {
     await db.prepare("ALTER TABLE users ADD COLUMN display_name TEXT").run();
   }
+  if (!userColumns.results.some(column => column.name === "bio")) {
+    await db.prepare("ALTER TABLE users ADD COLUMN bio TEXT DEFAULT ''").run();
+  }
+  if (!userColumns.results.some(column => column.name === "avatar_url")) {
+    await db.prepare("ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''").run();
+  }
+  if (!userColumns.results.some(column => column.name === "email_notifications")) {
+    await db.prepare("ALTER TABLE users ADD COLUMN email_notifications INTEGER NOT NULL DEFAULT 1").run();
+  }
   await db.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
     id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL,
     target_type TEXT, target_id TEXT, details TEXT, created_at TEXT NOT NULL
@@ -267,9 +294,138 @@ async function handleApi(request, env) {
     if (!authUser) return json({ error: "Authentication required" }, 401);
     const data = await bodyOf(request);
     const displayName = String(data?.displayName || "").trim();
+    const bio = String(data?.bio || "").trim();
+    const avatarUrl = String(data?.avatarUrl || "").trim();
     if (!validText(displayName, 40)) return json({ error: "Display name must be 1–40 characters" }, 400);
-    await db.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(displayName, authUser.id).run();
-    return json({ success: true, displayName });
+    if (bio.length > 280) return json({ error: "Bio must be 280 characters or fewer" }, 400);
+    if (avatarUrl && (!/^https:\/\//i.test(avatarUrl) || avatarUrl.length > 500)) return json({ error: "Avatar URL must be a valid HTTPS URL" }, 400);
+    await db.prepare("UPDATE users SET display_name = ?, bio = ?, avatar_url = ? WHERE id = ?").bind(displayName, bio, avatarUrl, authUser.id).run();
+    return json({ success: true, displayName, bio, avatarUrl });
+  }
+
+  if (path === "/api/account/preferences" && method === "GET") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const row = await db.prepare("SELECT email_notifications AS emailNotifications FROM users WHERE id = ?").bind(authUser.id).first();
+    return json({ success: true, preferences: { emailNotifications: Boolean(row?.emailNotifications) } });
+  }
+  if (path === "/api/account/preferences" && method === "PATCH") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const data = await bodyOf(request);
+    if (typeof data?.emailNotifications !== "boolean") return json({ error: "Invalid notification preference" }, 400);
+    await db.prepare("UPDATE users SET email_notifications = ? WHERE id = ?").bind(data.emailNotifications ? 1 : 0, authUser.id).run();
+    return json({ success: true, preferences: { emailNotifications: data.emailNotifications } });
+  }
+
+  if (path === "/api/social/users" && method === "GET") {
+    const query = String(url.searchParams.get("q") || "").trim().slice(0, 40);
+    const rows = await db.prepare(`SELECT id, username, display_name AS displayName, avatar_url AS avatarUrl, bio
+      FROM users WHERE status = 'active' AND (? = '' OR username LIKE ? OR display_name LIKE ?)
+      ORDER BY username LIMIT 60`).bind(query, `%${query}%`, `%${query}%`).all();
+    return json({ success: true, users: rows.results, viewerId: authUser?.id || null });
+  }
+  const publicProfileMatch = path.match(/^\/api\/users\/([A-Za-z0-9_]{3,24})$/);
+  if (publicProfileMatch && method === "GET") {
+    const user = await db.prepare(`SELECT id, username, display_name AS displayName, avatar_url AS avatarUrl, bio, created_at AS createdAt
+      FROM users WHERE username = ? COLLATE NOCASE AND status = 'active'`).bind(publicProfileMatch[1]).first();
+    if (!user) return json({ error: "User not found" }, 404);
+    const [followers, following, topics] = await Promise.all([
+      db.prepare("SELECT COUNT(*) AS count FROM user_follows WHERE followed_id = ?").bind(user.id).first(),
+      db.prepare("SELECT COUNT(*) AS count FROM user_follows WHERE follower_id = ?").bind(user.id).first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_topics WHERE client_id = ?").bind(user.id).first()
+    ]);
+    const follows = authUser ? await db.prepare("SELECT 1 FROM user_follows WHERE follower_id = ? AND followed_id = ?").bind(authUser.id,user.id).first() : null;
+    return json({ success: true, user, stats: { followers: followers.count, following: following.count, topics: topics.count }, isFollowing: Boolean(follows) });
+  }
+
+  async function createNotification(userId, actorId, kind, message, targetType = null, targetId = null) {
+    if (!userId || userId === actorId) return;
+    const id = makeId(), createdAt = now();
+    await db.prepare("INSERT INTO user_notifications (id,user_id,actor_id,kind,message,target_type,target_id,is_read,created_at) VALUES (?,?,?,?,?,?,?,0,?)")
+      .bind(id,userId,actorId,kind,message.slice(0,240),targetType,targetId,createdAt).run();
+    const recipient = await db.prepare("SELECT email, email_notifications AS enabled FROM users WHERE id = ?").bind(userId).first();
+    if (recipient?.enabled) {
+      const actor = actorId ? await db.prepare("SELECT username FROM users WHERE id = ?").bind(actorId).first() : null;
+      const subject = "Anime Night notification";
+      const textBody = message;
+      await db.prepare("INSERT INTO email_outbox (id,user_id,to_email,subject,text_body,status,created_at) VALUES (?,?,?,?,?,'queued',?)")
+        .bind(makeId(),userId,recipient.email,subject,(actor?.username ? `@${actor.username}: ` : "")+textBody,createdAt).run();
+    }
+  }
+
+  async function notifyMentions(text, actor, targetType, targetId) {
+    const names = [...new Set((String(text || "").match(/@[A-Za-z0-9_]{3,24}/g) || []).map(x => x.slice(1).toLowerCase()))].slice(0,10);
+    for (const name of names) {
+      const mentioned = await db.prepare("SELECT id, username FROM users WHERE username = ? COLLATE NOCASE AND status = 'active'").bind(name).first();
+      if (mentioned) await createNotification(mentioned.id,actor.id,"mention",`@${actor.username} mentioned you`,targetType,targetId);
+    }
+  }
+
+  const followMatch = path.match(/^\/api\/social\/users\/([^/]+)\/follow$/);
+  if (followMatch && (method === "POST" || method === "DELETE")) {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const target = await db.prepare("SELECT id, username FROM users WHERE id = ? AND status = 'active'").bind(followMatch[1]).first();
+    if (!target) return json({ error: "User not found" }, 404);
+    if (target.id === authUser.id) return json({ error: "You cannot follow yourself" }, 400);
+    if (method === "POST") {
+      await db.prepare("INSERT OR IGNORE INTO user_follows (follower_id,followed_id,created_at) VALUES (?,?,?)").bind(authUser.id,target.id,now()).run();
+      await createNotification(target.id,authUser.id,"follow",`@${authUser.username} followed you`,"profile",target.id);
+    } else await db.prepare("DELETE FROM user_follows WHERE follower_id = ? AND followed_id = ?").bind(authUser.id,target.id).run();
+    return json({ success: true, following: method === "POST" });
+  }
+  if (path === "/api/social/following" && method === "GET") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const rows = await db.prepare(`SELECT u.id,u.username,u.display_name AS displayName,u.avatar_url AS avatarUrl
+      FROM user_follows f JOIN users u ON u.id=f.followed_id WHERE f.follower_id=? ORDER BY f.created_at DESC`).bind(authUser.id).all();
+    return json({ success: true, users: rows.results });
+  }
+
+  if (path === "/api/social/notifications" && method === "GET") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const rows = await db.prepare(`SELECT n.id,n.kind,n.message,n.target_type AS targetType,n.target_id AS targetId,
+      n.is_read AS isRead,n.created_at AS createdAt,u.username AS actorUsername
+      FROM user_notifications n LEFT JOIN users u ON u.id=n.actor_id
+      WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 100`).bind(authUser.id).all();
+    return json({ success: true, notifications: rows.results, unread: rows.results.filter(x=>!x.isRead).length });
+  }
+  const notificationMatch = path.match(/^\/api\/social\/notifications\/([^/]+)$/);
+  if (notificationMatch && method === "PATCH") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    await db.prepare("UPDATE user_notifications SET is_read=1 WHERE id=? AND user_id=?").bind(notificationMatch[1],authUser.id).run();
+    return json({ success: true });
+  }
+  if (path === "/api/social/notifications/read-all" && method === "POST") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    await db.prepare("UPDATE user_notifications SET is_read=1 WHERE user_id=?").bind(authUser.id).run();
+    return json({ success: true });
+  }
+
+  if (path === "/api/social/messages" && method === "GET") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const otherId = String(url.searchParams.get("with") || "");
+    if (!otherId) return json({ error: "Conversation user is required" }, 400);
+    const rows = await db.prepare(`SELECT m.id,m.sender_id AS senderId,m.recipient_id AS recipientId,m.content,m.created_at AS createdAt,
+      m.read_at AS readAt,u.username AS senderUsername
+      FROM direct_messages m JOIN users u ON u.id=m.sender_id
+      WHERE (m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)
+      ORDER BY m.created_at ASC LIMIT 200`).bind(authUser.id,otherId,otherId,authUser.id).all();
+    await db.prepare("UPDATE direct_messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at IS NULL").bind(now(),otherId,authUser.id).run();
+    return json({ success: true, messages: rows.results });
+  }
+  if (path === "/api/social/messages" && method === "POST") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const data = await bodyOf(request), recipientId = String(data?.recipientId || ""), content = String(data?.content || "").trim();
+    const recipient = await db.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(recipientId).first();
+    if (!recipient || recipientId===authUser.id || !validText(content,2000)) return json({ error: "Invalid message or recipient" }, 400);
+    const id=makeId(), createdAt=now();
+    await db.prepare("INSERT INTO direct_messages (id,sender_id,recipient_id,content,created_at) VALUES (?,?,?,?,?)").bind(id,authUser.id,recipientId,content,createdAt).run();
+    await createNotification(recipientId,authUser.id,"message",`@${authUser.username} sent you a message`,"message",id);
+    return json({ success: true, id, createdAt },201);
+  }
+
+  if (path === "/api/admin/email-outbox" && method === "GET") {
+    if (!authUser || !isSuperAdmin(authUser)) return json({ error: "Super Admin access required" },403);
+    const rows=await db.prepare("SELECT id,to_email AS toEmail,subject,status,created_at AS createdAt FROM email_outbox ORDER BY created_at DESC LIMIT 100").all();
+    return json({ success:true,items:rows.results,deliveryEnabled:false });
   }
 
   const isStaff = user => ["moderator", "admin", "super_admin"].includes(user?.role);
@@ -671,6 +827,7 @@ async function handleApi(request, env) {
       id, data.animeId, user.clientId,
       user.displayName, data.content.trim(), now()
     ).run();
+    if (authUser) await notifyMentions(data.content, authUser, "anime_comment", id);
 
     return json({ success: true, id }, 201);
   }
@@ -726,6 +883,7 @@ async function handleApi(request, env) {
       id, user.clientId, user.displayName,
       data.title.trim(), data.content.trim(), groupId, now()
     ).run();
+    if (authUser) await notifyMentions(data.title + " " + data.content, authUser, "topic", id);
 
     return json({ success: true, id }, 201);
   }
