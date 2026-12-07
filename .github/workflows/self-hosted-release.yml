@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p release
           zip -r "release/anime-night-self-hosted-${GITHUB_RUN_NUMBER}.zip" . \
-            -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env"
+            -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" "release/*"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
