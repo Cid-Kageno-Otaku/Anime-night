@@ -147,7 +147,7 @@ export default function Community({ lang }) {
       const result = await communityApi.createGroup(getCommunityIdentity(name), {
         name: groupName.trim(), description: groupAbout.trim(), visibility
       });
-      const created = { id: result.id, name: groupName.trim(), description: groupAbout.trim(), visibility, owner: displayName };
+      const created = { id: result.id, clientId: getCommunityIdentity(name).clientId, name: groupName.trim(), description: groupAbout.trim(), visibility, owner: displayName };
       setGroupName(""); setGroupAbout(""); setVisibility("public"); setShowGroup(false);
       setTab("groups"); setActiveGroup(created);
       await loadData();
