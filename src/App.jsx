@@ -265,7 +265,9 @@ export default function App() {
       <footer className="footer"><span>© 2026 ANIME NIGHT</span><span>{t.footer}</span><span>{t.apiNote}</span></footer>
     </main>
 
-    {showAccount && <AccountModal lang={lang} account={account} onClose={()=>setShowAccount(false)} onAuthChange={user=>{setAccount(user);if(!user)setFavorites([]);setShowAccount(Boolean(user));}}/>}\n\n    {detail && <div className="modal-backdrop" onClick={()=>setDetail(null)}><section className="detail-modal" onClick={e=>e.stopPropagation()}>
+    {showAccount && <AccountModal lang={lang} account={account} onClose={()=>setShowAccount(false)} onAuthChange={user=>{setAccount(user);if(!user)setFavorites([]);setShowAccount(Boolean(user));}}/>}
+
+    {detail && <div className="modal-backdrop" onClick={()=>setDetail(null)}><section className="detail-modal" onClick={e=>e.stopPropagation()}>
       <button className="modal-close" onClick={()=>setDetail(null)}><X/></button>
       <div className="detail-banner" style={{backgroundImage:`linear-gradient(0deg,#11111b 0%,rgba(17,17,27,.25) 100%),url(${detail.bannerImage || detail.coverImage?.extraLarge || ""})`}}/>
       <div className="detail-main">
