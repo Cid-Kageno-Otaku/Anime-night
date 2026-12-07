@@ -6,7 +6,8 @@ import {
 } from "lucide-react";
 import Community, { AnimeComments } from "./Community";
 import { getHomeData, searchAnime, searchCharacters, getAnimeByGenre, getAnimeDetail, getJikanNews, getTopJikan } from "./api";
-import { communityApi, getCommunityIdentity, migrateLegacyCommunity } from "./communityApi";
+import { communityApi, getCommunityIdentity, getStoredAccount, migrateLegacyCommunity, refreshAccount } from "./communityApi";
+import AccountModal from "./AccountModal";
 
 const GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"];
 const translations = {
@@ -80,6 +81,8 @@ export default function App() {
   const [newsBusy, setNewsBusy] = useState(false);
   const [newsLoaded, setNewsLoaded] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [account, setAccount] = useState(() => getStoredAccount());
+  const [showAccount, setShowAccount] = useState(false);
   const t = translations[lang];
   const rtl = lang === "fa";
 
@@ -88,20 +91,27 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    refreshAccount().then(user => { if (!cancelled) setAccount(user); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!account) return;
+    let cancelled = false;
     (async () => {
       try {
-        await migrateLegacyCommunity("", favorites);
+        await migrateLegacyCommunity(account.username, favorites);
         const result = await communityApi.watchlist(getCommunityIdentity());
         const remote = (result.watchlist || []).map(item => {
           try { return item.animeData ? JSON.parse(item.animeData) : null; } catch { return null; }
         }).filter(Boolean);
-        if (!cancelled && remote.length) setFavorites(remote);
+        if (!cancelled) setFavorites(remote);
       } catch (e) {
-        console.warn("Cloud watchlist is not available; keeping this browser's saved list.", e);
+        console.warn("Could not sync this account's watchlist.", e);
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [account?.id]);
 
   async function loadHome() {
     setLoading(true); setError("");
@@ -113,6 +123,7 @@ export default function App() {
 
   const favoriteIds = useMemo(() => new Set(favorites.map(x => x.id)), [favorites]);
   async function toggleFavorite(item) {
+    if (!account) { setShowAccount(true); return; }
     const saved = { id:item.id, title:item.title, coverImage:item.coverImage, averageScore:item.averageScore, seasonYear:item.seasonYear, episodes:item.episodes, siteUrl:item.siteUrl };
     const exists = favorites.some(x => x.id === item.id);
     setFavorites(old => exists ? old.filter(x => x.id !== item.id) : [...old, saved]);
@@ -206,7 +217,7 @@ export default function App() {
         <div className="breadcrumb"><span>ANIME NIGHT</span><ChevronRight size={14}/><strong>{navItems.find(n=>n[0]===page)?.[1] || (page==="genre"?selectedGenre:t.discover)}</strong></div>
         <div className="top-actions">
           <button className="language-btn" onClick={()=>setLang(lang==="en"?"fa":"en")}><Globe2 size={16}/>{lang==="en"?"فارسی":"English"}</button>
-          <button className="avatar" onClick={()=>navigate("favorites")} title={t.favorites}><Heart size={17}/></button>
+          <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account ? <span>{account.username.slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
         </div>
       </header>
 
@@ -245,7 +256,7 @@ export default function App() {
 
         {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{g}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{selectedGenre}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
 
-        {page==="forum" && <Community lang={lang}/>}
+        {page==="forum" && <Community lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>}
 
         {page==="favorites" && <section className="listing-page"><PageTitle kicker="YOUR COLLECTION" title={t.favorites} subtitle={rtl?"انیمه‌هایی که برای بعد ذخیره کرده‌ای":"Your personal watchlist, saved in this browser."}/>{favorites.length ? <div className="poster-grid">{favorites.map(item=><Poster key={item.id} item={item} lang={lang} saved onSave={()=>toggleFavorite(item)} onClick={()=>openDetail(item)}/>)}</div> : <div className="empty-state large"><Heart size={34}/><h3>{t.emptyFav}</h3><button className="primary-btn" onClick={()=>navigate("discover")}>{t.explore}</button></div>}</section>}
 
@@ -253,6 +264,8 @@ export default function App() {
       </div>
       <footer className="footer"><span>© 2026 ANIME NIGHT</span><span>{t.footer}</span><span>{t.apiNote}</span></footer>
     </main>
+
+    {showAccount && <AccountModal lang={lang} account={account} onClose={()=>setShowAccount(false)} onAuthChange={user=>{setAccount(user);if(!user)setFavorites([]);setShowAccount(Boolean(user));}}/>}
 
     {detail && <div className="modal-backdrop" onClick={()=>setDetail(null)}><section className="detail-modal" onClick={e=>e.stopPropagation()}>
       <button className="modal-close" onClick={()=>setDetail(null)}><X/></button>
@@ -265,7 +278,7 @@ export default function App() {
       <div className="detail-body"><div><h3>{t.synopsis}</h3><p className="synopsis">{cleanDescription(detail.description) || t.unknown}</p><div className="detail-genres">{detail.genres?.map(g=><span key={g}>{g}</span>)}</div>{detail.studios?.nodes?.length>0&&<p className="studio-line"><b>{t.studio}:</b> {detail.studios.nodes.map(s=>s.name).join(", ")}</p>}</div>
       {detail.characters?.edges?.length>0&&<div><h3>{t.charactersIn}</h3><div className="mini-characters">{detail.characters.edges.slice(0,8).map(({node})=><div key={node.id}><img src={node.image?.large} alt=""/><span>{node.name.full}</span></div>)}</div></div>}
       </div>
-      <AnimeComments anime={detail} lang={lang}/>
+      <AnimeComments anime={detail} lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>
       {detailLoading&&<div className="detail-loading">{t.loading}</div>}
     </section></div>}
   </div>;

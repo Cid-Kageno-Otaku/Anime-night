@@ -104,3 +104,40 @@
  .active-group-head>div { min-width:60%; }
  .community-topic { padding:14px; }
 }
+
+
+/* Account registration and sign-in */
+.account-backdrop { position:fixed;inset:0;z-index:300;background:rgba(4,4,10,.78);backdrop-filter:blur(10px);display:grid;place-items:center;padding:18px; }
+.account-modal { position:relative;width:min(100%,440px);max-height:92vh;overflow:auto;background:linear-gradient(155deg,#1b1a2c,#11111c 68%);border:1px solid rgba(173,151,255,.24);border-radius:22px;padding:30px;box-shadow:0 28px 90px #000b;display:grid;gap:18px;color:var(--text); }
+.account-close { position:absolute;right:17px;top:17px;width:34px;height:34px;border:1px solid var(--line);border-radius:10px;background:#ffffff08;color:var(--muted);display:grid;place-items:center;cursor:pointer; }
+.account-emblem { width:54px;height:54px;border-radius:17px;display:grid;place-items:center;color:#c9baff;background:linear-gradient(140deg,#9679f0 0%,#4c397f 100%);box-shadow:0 8px 26px #7c5cdb45; }
+.account-heading span { color:#b6a2ff;font-size:10px;font-weight:900;letter-spacing:.18em; }
+.account-heading h2 { font-size:25px;margin:7px 0 6px; }
+.account-heading p { color:var(--muted);font-size:12px;line-height:1.7;margin:0; }
+.account-tabs { display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:5px;border-radius:13px;background:#090912;border:1px solid var(--line); }
+.account-tabs button { border:0;border-radius:9px;padding:10px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:7px;font-weight:700;cursor:pointer; }
+.account-tabs button.active { background:#a78bfa20;color:#d4c8ff;box-shadow:inset 0 0 0 1px #a78bfa38; }
+.account-form { display:grid;gap:13px; }
+.account-form label { display:grid;gap:7px; }
+.account-form label>span { display:flex;align-items:center;gap:7px;color:#c6c2d5;font-size:12px;font-weight:700; }
+.account-form input { width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:11px;padding:12px 13px;background:#0d0d18;color:#f2efff;outline:none;font:inherit;font-size:13px; }
+.account-form input:focus { border-color:#a78bfa;box-shadow:0 0 0 3px #a78bfa17; }
+.account-submit { min-height:46px;border:0;border-radius:12px;background:linear-gradient(120deg,#8c6bea,#6548c7);color:white;display:flex;align-items:center;justify-content:center;gap:9px;font-weight:800;cursor:pointer;box-shadow:0 8px 24px #6849c34a; }
+.account-submit:disabled { opacity:.55;cursor:wait; }
+.account-logout { background:linear-gradient(120deg,#5f4b89,#44335f); }
+.account-footnote { margin:0;color:#88859b;font-size:10px;line-height:1.8; }
+.account-error,.account-notice { border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.6; }
+.account-error { color:#ffb6bf;background:#ff647414;border:1px solid #ff64742b; }
+.account-notice { color:#b9f1d2;background:#36b87914;border:1px solid #36b8792b; }
+.account-profile { display:flex;align-items:center;gap:13px;padding:15px;border:1px solid var(--line);border-radius:14px;background:#ffffff05; }
+.account-profile-avatar { width:46px;height:46px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#987cf2,#55418e);color:white;font-size:18px;font-weight:900; }
+.account-profile>div:last-child { display:grid;gap:4px;min-width:0; }
+.account-profile strong { font-size:14px; }
+.account-profile span { color:var(--muted);font-size:11px;overflow-wrap:anywhere; }
+.account-avatar { overflow:hidden; }
+.account-avatar span { width:100%;height:100%;display:grid;place-items:center;font-size:13px;font-weight:900; }
+.account-required-prompt { min-height:40px;border:1px dashed #a78bfa65;border-radius:10px;background:#a78bfa0c;color:#cbbcff;font-weight:700;cursor:pointer; }
+.rtl .account-modal { text-align:right;font-family:"Vazirmatn","DM Sans",sans-serif; }
+.rtl .account-close { right:auto;left:17px; }
+.rtl .account-form input { text-align:right; }
+@media(max-width:520px) { .account-modal { padding:24px 19px;border-radius:18px; } .account-heading h2 { font-size:22px; } }

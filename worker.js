@@ -54,13 +54,22 @@ const schema = [
     anime_data TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (client_id, anime_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    username TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS auth_sessions (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL, created_at TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   )`
 ];
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Max-Age": "86400"
 };
 
@@ -87,16 +96,61 @@ function validText(value, max = 5000) {
     value.length <= max;
 }
 
-function identity(data) {
-  if (
-    !validText(data?.clientId, 100) ||
-    !validText(data?.displayName, 60)
-  ) return null;
+function identity(_data, authUser) {
+  if (!authUser) return null;
+  return { clientId: authUser.clientId, displayName: authUser.displayName };
+}
 
-  return {
-    clientId: data.clientId.trim(),
-    displayName: data.displayName.trim()
-  };
+const PASSWORD_ITERATIONS = 310000;
+const SESSION_DAYS = 30;
+const encoder = new TextEncoder();
+const toBase64Url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+const fromBase64Url = value => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function digest(value) { return toBase64Url(await crypto.subtle.digest("SHA-256", encoder.encode(value))); }
+async function passwordHash(password, saltValue) {
+  const salt = saltValue ? fromBase64Url(saltValue) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS }, key, 256);
+  return ["pbkdf2", PASSWORD_ITERATIONS, toBase64Url(salt), toBase64Url(bits)].join("$");
+}
+async function verifyPassword(password, stored) {
+  const [scheme, iterations, salt, expected] = String(stored || "").split("$");
+  if (scheme !== "pbkdf2" || Number(iterations) !== PASSWORD_ITERATIONS || !salt || !expected) return false;
+  return (await passwordHash(password, salt)).split("$")[3] === expected;
+}
+function bearerToken(request) {
+  const value = request.headers.get("Authorization") || "";
+  return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
+}
+async function getAuthUser(request, db) {
+  const token = bearerToken(request);
+  if (!token || token.length > 200) return null;
+  const tokenHash = await digest(token);
+  const row = await db.prepare(`SELECT u.id, u.email, u.username, u.created_at AS createdAt, s.expires_at AS expiresAt
+    FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(tokenHash).first();
+  if (!row) return null;
+  if (row.expiresAt <= now()) { await db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(tokenHash).run(); return null; }
+  return { id: row.id, clientId: row.id, email: row.email, username: row.username, displayName: row.username, createdAt: row.createdAt };
+}
+async function createSession(user, db) {
+  const token = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  await db.prepare("INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(makeId(), user.id, await digest(token), expiresAt, now()).run();
+  return { token, expiresAt };
+}
+async function transferLegacyData(db, legacyClientId, userId) {
+  if (!validText(legacyClientId, 100) || legacyClientId === userId) return;
+  await db.prepare("UPDATE community_topics SET client_id = ? WHERE client_id = ?").bind(userId, legacyClientId).run();
+  await db.prepare("UPDATE community_replies SET client_id = ? WHERE client_id = ?").bind(userId, legacyClientId).run();
+  await db.prepare("UPDATE community_anime_comments SET client_id = ? WHERE client_id = ?").bind(userId, legacyClientId).run();
+  await db.prepare("UPDATE community_groups SET client_id = ? WHERE client_id = ?").bind(userId, legacyClientId).run();
+  await db.prepare(`INSERT OR IGNORE INTO community_topic_likes (topic_id, client_id, created_at) SELECT topic_id, ?, created_at FROM community_topic_likes WHERE client_id = ?`).bind(userId, legacyClientId).run();
+  await db.prepare("DELETE FROM community_topic_likes WHERE client_id = ?").bind(legacyClientId).run();
+  await db.prepare(`INSERT OR IGNORE INTO community_group_members (group_id, client_id, display_name, created_at) SELECT group_id, ?, display_name, created_at FROM community_group_members WHERE client_id = ?`).bind(userId, legacyClientId).run();
+  await db.prepare("DELETE FROM community_group_members WHERE client_id = ?").bind(legacyClientId).run();
+  await db.prepare(`INSERT OR IGNORE INTO community_watchlist (client_id, anime_id, status, anime_data, updated_at) SELECT ?, anime_id, status, anime_data, updated_at FROM community_watchlist WHERE client_id = ?`).bind(userId, legacyClientId).run();
+  await db.prepare("DELETE FROM community_watchlist WHERE client_id = ?").bind(legacyClientId).run();
 }
 
 async function setup(db) {
@@ -119,10 +173,67 @@ async function handleApi(request, env) {
 
   await setup(db);
 
+  const authUser = await getAuthUser(request, db);
+
+  if (path === "/api/auth/register" && method === "POST") {
+    const data = await bodyOf(request);
+    const email = String(data?.email || "").trim().toLowerCase();
+    const username = String(data?.username || "").trim();
+    const password = String(data?.password || "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: "Enter a valid email address" }, 400);
+    if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return json({ error: "Username must be 3–24 characters using letters, numbers, or underscore" }, 400);
+    if (password.length < 10 || password.length > 128) return json({ error: "Password must be 10–128 characters" }, 400);
+    const user = { id: makeId(), email, username, createdAt: now() };
+    const encodedPassword = await passwordHash(password);
+    try {
+      await db.prepare("INSERT INTO users (id, email, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(user.id, email, username, encodedPassword, user.createdAt).run();
+    } catch (error) {
+      if (/unique|constraint/i.test(String(error?.message))) return json({ error: "Email or username is already registered" }, 409);
+      throw error;
+    }
+    await transferLegacyData(db, data.legacyClientId, user.id);
+    const session = await createSession(user, db);
+    return json({ success: true, token: session.token, expiresAt: session.expiresAt, user }, 201);
+  }
+  if (path === "/api/auth/login" && method === "POST") {
+    const data = await bodyOf(request);
+    const identifier = String(data?.identifier || "").trim();
+    const password = String(data?.password || "");
+    if (!identifier || !password) return json({ error: "Enter your email/username and password" }, 400);
+    const row = await db.prepare("SELECT id, email, username, password_hash AS passwordHash, created_at AS createdAt FROM users WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE").bind(identifier, identifier).first();
+    if (!row || !(await verifyPassword(password, row.passwordHash))) return json({ error: "Incorrect email/username or password" }, 401);
+    const user = { id: row.id, email: row.email, username: row.username, createdAt: row.createdAt };
+    await transferLegacyData(db, data.legacyClientId, user.id);
+    const session = await createSession(user, db);
+    return json({ success: true, token: session.token, expiresAt: session.expiresAt, user });
+  }
+  if (path === "/api/auth/me" && method === "GET") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    return json({ success: true, user: { id: authUser.id, email: authUser.email, username: authUser.username, createdAt: authUser.createdAt } });
+  }
+  if (path === "/api/auth/logout" && method === "POST") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    await db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(await digest(bearerToken(request))).run();
+    return json({ success: true });
+  }
+  if (path === "/api/auth/claim-legacy" && method === "POST") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const data = await bodyOf(request);
+    await transferLegacyData(db, data?.legacyClientId, authUser.id);
+    return json({ success: true });
+  }
+  if ((method === "POST" || method === "DELETE") && !["/api/auth/register", "/api/auth/login"].includes(path) && !authUser) {
+    return json({ error: "Please sign in to continue" }, 401);
+  }
+  if ((path === "/api/groups" || path === "/api/watchlist") && method === "GET" && !authUser) {
+    return json({ error: "Please sign in to view your account data" }, 401);
+  }
+
   // One-time import of data from the previous browser-only version.
   if (path === "/api/migrate" && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
     if (!user) return json({ error: "Invalid user" }, 400);
     const groups = Array.isArray(data.groups) ? data.groups.slice(0, 300) : [];
     const topics = Array.isArray(data.topics) ? data.topics.slice(0, 1000) : [];
@@ -221,7 +332,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/anime-comments" && method === "DELETE") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
     if (!user || !validText(data.id, 100)) return json({ error: "Invalid comment data" }, 400);
     const result = await db.prepare("DELETE FROM community_anime_comments WHERE id = ? AND client_id = ?").bind(data.id, user.clientId).run();
     return json({ success: true, deleted: result.meta?.changes > 0 });
@@ -229,7 +340,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/anime-comments" && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
 
     if (!user || !validText(data.animeId, 150) ||
         !validText(data.content, 3000)) {
@@ -252,7 +363,7 @@ async function handleApi(request, env) {
 
   // Topics
   if (path === "/api/topics" && method === "GET") {
-    const clientId = url.searchParams.get("clientId") || "";
+    const clientId = authUser?.clientId || "";
     const hasGroupFilter = url.searchParams.has("groupId");
     const groupId = url.searchParams.get("groupId");
     if (groupId) {
@@ -277,7 +388,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/topics" && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
 
     if (!user || !validText(data.title, 180) ||
         !validText(data.content, 10000)) {
@@ -313,7 +424,7 @@ async function handleApi(request, env) {
     if (!topic) return json({ error: "Topic not found" }, 404);
     if (topic.groupId) {
       const group = await db.prepare("SELECT visibility FROM community_groups WHERE id = ?").bind(topic.groupId).first();
-      const clientId = url.searchParams.get("clientId") || "";
+      const clientId = authUser?.clientId || "";
       if (group?.visibility === "private") {
         const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(topic.groupId, clientId).first();
         if (!member) return json({ error: "Private group access denied" }, 403);
@@ -329,7 +440,7 @@ async function handleApi(request, env) {
 
   if (repliesMatch && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
     const topicId = repliesMatch[1];
 
     if (!user || !validText(data.content, 5000)) {
@@ -366,7 +477,7 @@ async function handleApi(request, env) {
   const topicDeleteMatch = path.match(/^\/api\/topics\/([^/]+)$/);
   if (topicDeleteMatch && method === "DELETE") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
     if (!user) return json({ error: "Invalid user" }, 400);
     const topic = await db.prepare("SELECT id, client_id FROM community_topics WHERE id = ?").bind(topicDeleteMatch[1]).first();
     if (!topic) return json({ error: "Topic not found" }, 404);
@@ -382,7 +493,7 @@ async function handleApi(request, env) {
 
   if (likeMatch && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
 
     if (!user) return json({ error: "Invalid user" }, 400);
 
@@ -425,7 +536,7 @@ async function handleApi(request, env) {
   const groupDeleteMatch = path.match(/^\/api\/groups\/([^/]+)$/);
   if (groupDeleteMatch && method === "DELETE") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
     if (!user) return json({ error: "Invalid user" }, 400);
     const group = await db.prepare("SELECT id, client_id FROM community_groups WHERE id = ?").bind(groupDeleteMatch[1]).first();
     if (!group) return json({ error: "Group not found" }, 404);
@@ -443,7 +554,7 @@ async function handleApi(request, env) {
 
   // Groups
   if (path === "/api/groups" && method === "GET") {
-    const clientId = url.searchParams.get("clientId");
+    const clientId = authUser?.clientId || "";
 
     if (!clientId) return json({ error: "clientId required" }, 400);
 
@@ -467,7 +578,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/groups" && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
 
     if (!user || !validText(data.name, 80)) {
       return json({ error: "Invalid group data" }, 400);
@@ -500,7 +611,7 @@ async function handleApi(request, env) {
 
   if (joinMatch && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
     if (!user) return json({ error: "Invalid user" }, 400);
 
     const group = await db.prepare(
@@ -529,7 +640,7 @@ async function handleApi(request, env) {
 
   // Watchlist / favorites
   if (path === "/api/watchlist" && method === "GET") {
-    const clientId = url.searchParams.get("clientId");
+    const clientId = authUser?.clientId || "";
     if (!clientId) return json({ error: "clientId required" }, 400);
 
     const result = await db.prepare(
@@ -545,7 +656,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/watchlist" && method === "POST") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
 
     if (!user || !validText(data.animeId, 150)) {
       return json({ error: "Invalid watchlist data" }, 400);
@@ -568,7 +679,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/watchlist" && method === "DELETE") {
     const data = await bodyOf(request);
-    const user = identity(data);
+    const user = identity(data, authUser);
 
     if (!user || !validText(data.animeId, 150)) {
       return json({ error: "Invalid watchlist data" }, 400);
