@@ -97,7 +97,7 @@ export default function Community({ lang }) {
       const loaded = (topicResult.topics || []).filter(t => groupId ? t.groupId === groupId : !t.groupId);
       setTopics(loaded);
       const replyPairs = await Promise.all(loaded.map(async topic => {
-        const result = await communityApi.replies(topic.id);
+        const result = await communityApi.replies(user, topic.id);
         return [topic.id, result.replies || []];
       }));
       setReplies(Object.fromEntries(replyPairs));
@@ -161,7 +161,7 @@ export default function Community({ lang }) {
     try {
       await communityApi.addReply(getCommunityIdentity(name), topicId, content);
       setReplyDrafts(old => ({ ...old, [topicId]: "" }));
-      const result = await communityApi.replies(topicId);
+      const result = await communityApi.replies(getCommunityIdentity(name), topicId);
       setReplies(old => ({ ...old, [topicId]: result.replies || [] }));
     } catch (e) { setError(errorText(e, fa)); }
   }
