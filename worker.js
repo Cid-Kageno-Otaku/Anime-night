@@ -6,6 +6,7 @@ const schema = [
     author TEXT NOT NULL,
     title TEXT NOT NULL,
     content TEXT NOT NULL,
+    group_id TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS community_replies (
@@ -50,15 +51,23 @@ const schema = [
     client_id TEXT NOT NULL,
     anime_id TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'watching',
+    anime_data TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (client_id, anime_id)
   )`
 ];
 
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400"
+};
+
 const json = (data, status = 200) =>
   Response.json(data, {
     status,
-    headers: { "Cache-Control": "no-store" }
+    headers: { "Cache-Control": "no-store", ...corsHeaders }
   });
 
 const makeId = () => crypto.randomUUID();
@@ -91,8 +100,14 @@ function identity(data) {
 }
 
 async function setup(db) {
-  for (const sql of schema) {
-    await db.prepare(sql).run();
+  for (const sql of schema) await db.prepare(sql).run();
+  const topicColumns = await db.prepare("PRAGMA table_info(community_topics)").all();
+  if (!topicColumns.results.some(column => column.name === "group_id")) {
+    await db.prepare("ALTER TABLE community_topics ADD COLUMN group_id TEXT").run();
+  }
+  const watchlistColumns = await db.prepare("PRAGMA table_info(community_watchlist)").all();
+  if (!watchlistColumns.results.some(column => column.name === "anime_data")) {
+    await db.prepare("ALTER TABLE community_watchlist ADD COLUMN anime_data TEXT").run();
   }
 }
 
@@ -103,6 +118,77 @@ async function handleApi(request, env) {
   const method = request.method;
 
   await setup(db);
+
+  // One-time import of data from the previous browser-only version.
+  if (path === "/api/migrate" && method === "POST") {
+    const data = await bodyOf(request);
+    const user = identity(data);
+    if (!user) return json({ error: "Invalid user" }, 400);
+    const groups = Array.isArray(data.groups) ? data.groups.slice(0, 300) : [];
+    const topics = Array.isArray(data.topics) ? data.topics.slice(0, 1000) : [];
+    const commentsByAnime = data.animeComments && typeof data.animeComments === "object" ? data.animeComments : {};
+    const watchlist = Array.isArray(data.watchlist) ? data.watchlist.slice(0, 500) : [];
+    const iso = value => {
+      const date = value ? new Date(value) : new Date();
+      return Number.isNaN(date.getTime()) ? now() : date.toISOString();
+    };
+    for (const group of groups) {
+      if (!validText(group?.id, 100) || !validText(group?.name, 80)) continue;
+      await db.prepare(`INSERT OR IGNORE INTO community_groups
+        (id, client_id, owner, name, description, visibility, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(
+        String(group.id), user.clientId, String(group.owner || user.displayName).slice(0,60),
+        String(group.name).trim().slice(0,80), String(group.about || group.description || "").slice(0,1000),
+        group.visibility === "private" ? "private" : "public", iso(group.createdAt)
+      ).run();
+      await db.prepare(`INSERT OR IGNORE INTO community_group_members
+        (group_id, client_id, display_name, created_at) VALUES (?, ?, ?, ?)`).bind(
+        String(group.id), user.clientId, user.displayName, now()
+      ).run();
+    }
+    for (const topic of topics) {
+      if (!validText(topic?.id, 100) || !validText(topic?.title, 180) || !validText(topic?.body || topic?.content, 10000)) continue;
+      const groupId = topic.groupId && groups.some(group => String(group.id) === String(topic.groupId)) ? String(topic.groupId) : null;
+      await db.prepare(`INSERT OR IGNORE INTO community_topics
+        (id, client_id, author, title, content, group_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(
+        String(topic.id), user.clientId, String(topic.author || user.displayName).slice(0,60),
+        String(topic.title).trim(), String(topic.body || topic.content).trim(), groupId, iso(topic.createdAt)
+      ).run();
+      for (const reply of (Array.isArray(topic.replies) ? topic.replies : []).slice(0,500)) {
+        if (!validText(reply?.id,100) || !validText(reply?.text || reply?.content,5000)) continue;
+        await db.prepare(`INSERT OR IGNORE INTO community_replies
+          (id, topic_id, client_id, author, content, created_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(
+          String(reply.id), String(topic.id), user.clientId, String(reply.author || user.displayName).slice(0,60),
+          String(reply.text || reply.content).trim(), iso(reply.createdAt)
+        ).run();
+      }
+      for (const [index, likedBy] of (Array.isArray(topic.likes) ? topic.likes : []).entries()) {
+        const likeClient = String(likedBy) === user.displayName ? user.clientId : `legacy:${topic.id}:${index}`;
+        await db.prepare(`INSERT OR IGNORE INTO community_topic_likes
+          (topic_id, client_id, created_at) VALUES (?, ?, ?)`).bind(String(topic.id), likeClient, now()).run();
+      }
+    }
+    for (const [animeId, comments] of Object.entries(commentsByAnime).slice(0,500)) {
+      if (!Array.isArray(comments)) continue;
+      for (const comment of comments.slice(0,500)) {
+        if (!validText(comment?.id,100) || !validText(comment?.text,3000)) continue;
+        await db.prepare(`INSERT OR IGNORE INTO community_anime_comments
+          (id, anime_id, client_id, author, content, created_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(
+          String(comment.id), String(animeId).slice(0,150), user.clientId,
+          String(comment.name || user.displayName).slice(0,60), String(comment.text).trim(), iso(comment.createdAt)
+        ).run();
+      }
+    }
+    for (const item of watchlist) {
+      if (!item?.id) continue;
+      await db.prepare(`INSERT OR IGNORE INTO community_watchlist
+        (client_id, anime_id, status, anime_data, updated_at) VALUES (?, ?, ?, ?, ?)`).bind(
+        user.clientId, String(item.id), "watching", JSON.stringify(item), now()
+      ).run();
+    }
+    return json({ success: true, imported: { groups: groups.length, topics: topics.length, watchlist: watchlist.length } });
+  }
 
   // Health
   if (path === "/api/health" && method === "GET") {
@@ -133,6 +219,14 @@ async function handleApi(request, env) {
     return json({ success: true, comments: result.results });
   }
 
+  if (path === "/api/anime-comments" && method === "DELETE") {
+    const data = await bodyOf(request);
+    const user = identity(data);
+    if (!user || !validText(data.id, 100)) return json({ error: "Invalid comment data" }, 400);
+    const result = await db.prepare("DELETE FROM community_anime_comments WHERE id = ? AND client_id = ?").bind(data.id, user.clientId).run();
+    return json({ success: true, deleted: result.meta?.changes > 0 });
+  }
+
   if (path === "/api/anime-comments" && method === "POST") {
     const data = await bodyOf(request);
     const user = identity(data);
@@ -158,15 +252,26 @@ async function handleApi(request, env) {
 
   // Topics
   if (path === "/api/topics" && method === "GET") {
+    const clientId = url.searchParams.get("clientId") || "";
+    const hasGroupFilter = url.searchParams.has("groupId");
+    const groupId = url.searchParams.get("groupId");
+    if (groupId) {
+      const group = await db.prepare("SELECT id, visibility, client_id FROM community_groups WHERE id = ?").bind(groupId).first();
+      if (!group) return json({ error: "Group not found" }, 404);
+      if (group.visibility === "private" && group.client_id !== clientId) {
+        const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(groupId, clientId).first();
+        if (!member) return json({ error: "Private group access denied" }, 403);
+      }
+    }
     const result = await db.prepare(
-      `SELECT t.id, t.client_id AS clientId, t.author,
+      `SELECT t.id, t.client_id AS clientId, t.author, t.group_id AS groupId,
        t.title, t.content, t.created_at AS createdAt,
-       (SELECT COUNT(*) FROM community_topic_likes l
-        WHERE l.topic_id = t.id) AS likes
+       (SELECT COUNT(*) FROM community_topic_likes l WHERE l.topic_id = t.id) AS likes,
+       (SELECT COUNT(*) FROM community_topic_likes l WHERE l.topic_id = t.id AND l.client_id = ?) AS liked
        FROM community_topics t
+       WHERE ((? = 0 AND t.group_id IS NULL) OR (? = 1 AND t.group_id = ?))
        ORDER BY t.created_at DESC`
-    ).all();
-
+    ).bind(clientId, hasGroupFilter ? 1 : 0, hasGroupFilter ? 1 : 0, groupId).all();
     return json({ success: true, topics: result.results });
   }
 
@@ -178,16 +283,23 @@ async function handleApi(request, env) {
         !validText(data.content, 10000)) {
       return json({ error: "Invalid topic data" }, 400);
     }
-
+    const groupId = validText(data.groupId, 100) ? data.groupId : null;
+    if (groupId) {
+      const group = await db.prepare("SELECT id, visibility, client_id FROM community_groups WHERE id = ?").bind(groupId).first();
+      if (!group) return json({ error: "Group not found" }, 404);
+      if (group.visibility === "private" && group.client_id !== user.clientId) {
+        const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(groupId, user.clientId).first();
+        if (!member) return json({ error: "Private group access denied" }, 403);
+      }
+    }
     const id = makeId();
-
     await db.prepare(
       `INSERT INTO community_topics
-       (id, client_id, author, title, content, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+       (id, client_id, author, title, content, group_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).bind(
       id, user.clientId, user.displayName,
-      data.title.trim(), data.content.trim(), now()
+      data.title.trim(), data.content.trim(), groupId, now()
     ).run();
 
     return json({ success: true, id }, 201);
@@ -197,14 +309,21 @@ async function handleApi(request, env) {
   const repliesMatch = path.match(/^\/api\/topics\/([^/]+)\/replies$/);
 
   if (repliesMatch && method === "GET") {
+    const topic = await db.prepare("SELECT group_id AS groupId FROM community_topics WHERE id = ?").bind(repliesMatch[1]).first();
+    if (!topic) return json({ error: "Topic not found" }, 404);
+    if (topic.groupId) {
+      const group = await db.prepare("SELECT visibility FROM community_groups WHERE id = ?").bind(topic.groupId).first();
+      const clientId = url.searchParams.get("clientId") || "";
+      if (group?.visibility === "private") {
+        const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(topic.groupId, clientId).first();
+        if (!member) return json({ error: "Private group access denied" }, 403);
+      }
+    }
     const result = await db.prepare(
       `SELECT id, topic_id AS topicId, author,
        content, created_at AS createdAt
-       FROM community_replies
-       WHERE topic_id = ?
-       ORDER BY created_at ASC`
+       FROM community_replies WHERE topic_id = ? ORDER BY created_at ASC`
     ).bind(repliesMatch[1]).all();
-
     return json({ success: true, replies: result.results });
   }
 
@@ -218,10 +337,17 @@ async function handleApi(request, env) {
     }
 
     const topic = await db.prepare(
-      "SELECT id FROM community_topics WHERE id = ?"
+      "SELECT id, group_id AS groupId FROM community_topics WHERE id = ?"
     ).bind(topicId).first();
 
     if (!topic) return json({ error: "Topic not found" }, 404);
+    if (topic.groupId) {
+      const group = await db.prepare("SELECT visibility FROM community_groups WHERE id = ?").bind(topic.groupId).first();
+      if (group?.visibility === "private") {
+        const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(topic.groupId, user.clientId).first();
+        if (!member) return json({ error: "Private group access denied" }, 403);
+      }
+    }
 
     const id = makeId();
 
@@ -235,6 +361,20 @@ async function handleApi(request, env) {
     ).run();
 
     return json({ success: true, id }, 201);
+  }
+
+  const topicDeleteMatch = path.match(/^\/api\/topics\/([^/]+)$/);
+  if (topicDeleteMatch && method === "DELETE") {
+    const data = await bodyOf(request);
+    const user = identity(data);
+    if (!user) return json({ error: "Invalid user" }, 400);
+    const topic = await db.prepare("SELECT id, client_id FROM community_topics WHERE id = ?").bind(topicDeleteMatch[1]).first();
+    if (!topic) return json({ error: "Topic not found" }, 404);
+    if (topic.client_id !== user.clientId) return json({ error: "Only the author can delete this topic" }, 403);
+    await db.prepare("DELETE FROM community_replies WHERE topic_id = ?").bind(topicDeleteMatch[1]).run();
+    await db.prepare("DELETE FROM community_topic_likes WHERE topic_id = ?").bind(topicDeleteMatch[1]).run();
+    await db.prepare("DELETE FROM community_topics WHERE id = ?").bind(topicDeleteMatch[1]).run();
+    return json({ success: true });
   }
 
   // Topic likes: same request toggles like on/off
@@ -282,6 +422,25 @@ async function handleApi(request, env) {
     });
   }
 
+  const groupDeleteMatch = path.match(/^\/api\/groups\/([^/]+)$/);
+  if (groupDeleteMatch && method === "DELETE") {
+    const data = await bodyOf(request);
+    const user = identity(data);
+    if (!user) return json({ error: "Invalid user" }, 400);
+    const group = await db.prepare("SELECT id, client_id FROM community_groups WHERE id = ?").bind(groupDeleteMatch[1]).first();
+    if (!group) return json({ error: "Group not found" }, 404);
+    if (group.client_id !== user.clientId) return json({ error: "Only the group owner can delete it" }, 403);
+    const topicRows = await db.prepare("SELECT id FROM community_topics WHERE group_id = ?").bind(groupDeleteMatch[1]).all();
+    for (const topic of topicRows.results) {
+      await db.prepare("DELETE FROM community_replies WHERE topic_id = ?").bind(topic.id).run();
+      await db.prepare("DELETE FROM community_topic_likes WHERE topic_id = ?").bind(topic.id).run();
+    }
+    await db.prepare("DELETE FROM community_topics WHERE group_id = ?").bind(groupDeleteMatch[1]).run();
+    await db.prepare("DELETE FROM community_group_members WHERE group_id = ?").bind(groupDeleteMatch[1]).run();
+    await db.prepare("DELETE FROM community_groups WHERE id = ?").bind(groupDeleteMatch[1]).run();
+    return json({ success: true });
+  }
+
   // Groups
   if (path === "/api/groups" && method === "GET") {
     const clientId = url.searchParams.get("clientId");
@@ -289,8 +448,10 @@ async function handleApi(request, env) {
     if (!clientId) return json({ error: "clientId required" }, 400);
 
     const result = await db.prepare(
-      `SELECT g.id, g.owner, g.name, g.description,
-       g.visibility, g.created_at AS createdAt
+      `SELECT g.id, g.owner, g.client_id AS clientId, g.name, g.description,
+       g.visibility, g.created_at AS createdAt,
+       (SELECT COUNT(*) FROM community_group_members m WHERE m.group_id = g.id) AS memberCount,
+       EXISTS (SELECT 1 FROM community_group_members m WHERE m.group_id = g.id AND m.client_id = ?) AS isMember
        FROM community_groups g
        WHERE g.visibility = 'public'
        OR g.client_id = ?
@@ -299,7 +460,7 @@ async function handleApi(request, env) {
          WHERE m.group_id = g.id AND m.client_id = ?
        )
        ORDER BY g.created_at DESC`
-    ).bind(clientId, clientId).all();
+    ).bind(clientId, clientId, clientId).all();
 
     return json({ success: true, groups: result.results });
   }
@@ -372,7 +533,7 @@ async function handleApi(request, env) {
     if (!clientId) return json({ error: "clientId required" }, 400);
 
     const result = await db.prepare(
-      `SELECT anime_id AS animeId, status,
+      `SELECT anime_id AS animeId, status, anime_data AS animeData,
        updated_at AS updatedAt
        FROM community_watchlist
        WHERE client_id = ?
@@ -394,12 +555,13 @@ async function handleApi(request, env) {
 
     await db.prepare(
       `INSERT INTO community_watchlist
-       (client_id, anime_id, status, updated_at)
-       VALUES (?, ?, ?, ?)
+       (client_id, anime_id, status, anime_data, updated_at)
+       VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(client_id, anime_id)
        DO UPDATE SET status = excluded.status,
+       anime_data = COALESCE(excluded.anime_data, community_watchlist.anime_data),
        updated_at = excluded.updated_at`
-    ).bind(user.clientId, data.animeId, status, now()).run();
+    ).bind(user.clientId, data.animeId, status, data.animeData ? JSON.stringify(data.animeData) : null, now()).run();
 
     return json({ success: true });
   }
@@ -428,14 +590,14 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/api/")) {
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: corsHeaders });
+      }
       try {
         return await handleApi(request, env);
       } catch (error) {
-        return json({
-          success: false,
-          error: "Server error",
-          details: error.message
-        }, 500);
+        console.error("Anime Night API error:", error);
+        return json({ success: false, error: "Server error" }, 500);
       }
     }
 

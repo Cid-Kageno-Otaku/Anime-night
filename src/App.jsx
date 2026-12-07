@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import Community, { AnimeComments } from "./Community";
 import { getHomeData, searchAnime, searchCharacters, getAnimeByGenre, getAnimeDetail, getJikanNews, getTopJikan } from "./api";
+import { communityApi, getCommunityIdentity, migrateLegacyCommunity } from "./communityApi";
 
 const GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"];
 const translations = {
@@ -85,6 +86,23 @@ export default function App() {
   useEffect(() => { localStorage.setItem("av-lang", lang); document.documentElement.lang = lang; document.documentElement.dir = rtl ? "rtl":"ltr"; }, [lang, rtl]);
   useEffect(() => { localStorage.setItem("av-favorites", JSON.stringify(favorites)); }, [favorites]);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await migrateLegacyCommunity("", favorites);
+        const result = await communityApi.watchlist(getCommunityIdentity());
+        const remote = (result.watchlist || []).map(item => {
+          try { return item.animeData ? JSON.parse(item.animeData) : null; } catch { return null; }
+        }).filter(Boolean);
+        if (!cancelled && remote.length) setFavorites(remote);
+      } catch (e) {
+        console.warn("Cloud watchlist is not available; keeping this browser's saved list.", e);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   async function loadHome() {
     setLoading(true); setError("");
     try { setHome(await getHomeData()); }
@@ -94,10 +112,18 @@ export default function App() {
   useEffect(() => { loadHome(); }, []);
 
   const favoriteIds = useMemo(() => new Set(favorites.map(x => x.id)), [favorites]);
-  function toggleFavorite(item) {
-    setFavorites(old => old.some(x => x.id === item.id) ? old.filter(x => x.id !== item.id) : [...old, {
-      id:item.id, title:item.title, coverImage:item.coverImage, averageScore:item.averageScore, seasonYear:item.seasonYear, episodes:item.episodes, siteUrl:item.siteUrl
-    }]);
+  async function toggleFavorite(item) {
+    const saved = { id:item.id, title:item.title, coverImage:item.coverImage, averageScore:item.averageScore, seasonYear:item.seasonYear, episodes:item.episodes, siteUrl:item.siteUrl };
+    const exists = favorites.some(x => x.id === item.id);
+    setFavorites(old => exists ? old.filter(x => x.id !== item.id) : [...old, saved]);
+    try {
+      const identity = getCommunityIdentity();
+      if (exists) await communityApi.removeAnime(identity, item.id);
+      else await communityApi.saveAnime(identity, saved);
+    } catch (e) {
+      console.warn("Could not sync watchlist with the server.", e);
+      setError(lang === "fa" ? "فهرست در این مرورگر تغییر کرد، اما همگام‌سازی سرور ناموفق بود." : "Saved locally, but server sync failed.");
+    }
   }
 
   async function openDetail(item) {
