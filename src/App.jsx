@@ -265,7 +265,7 @@ export default function App() {
 
         {page==="forum" && <Community lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>}
         {page==="videos" && <VideoFeed lang={lang}/>}
-        {page==="creations" && <CreationsGallery account={account} lang={lang} onOpenAccount={()=>setShowAccount(true)}/ >}
+        {page==="creations" && <CreationsGallery account={account} lang={lang} onOpenAccount={()=>setShowAccount(true)}/>}
         {page==="account" && account && <UserPanel account={account} lang={lang} onAccountChange={setAccount}/>}
         {page==="admin" && account && ["moderator","admin","super_admin"].includes(account.role) && <AdminPanel account={account} lang={lang}/>}
 
