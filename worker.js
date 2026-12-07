@@ -356,7 +356,7 @@ async function handleApi(request, env) {
     return json({ success: true, id }, 201);
   }
 
-  const topicDeleteMatch = path.match(/^\\/api\\/topics\\/([^/]+)$/);
+  const topicDeleteMatch = path.match(/^\/api\/topics\/([^/]+)$/);
   if (topicDeleteMatch && method === "DELETE") {
     const data = await bodyOf(request);
     const user = identity(data);
@@ -415,7 +415,7 @@ async function handleApi(request, env) {
     });
   }
 
-  const groupDeleteMatch = path.match(/^\\/api\\/groups\\/([^/]+)$/);
+  const groupDeleteMatch = path.match(/^\/api\/groups\/([^/]+)$/);
   if (groupDeleteMatch && method === "DELETE") {
     const data = await bodyOf(request);
     const user = identity(data);
