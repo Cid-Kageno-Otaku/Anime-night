@@ -116,7 +116,8 @@ export const accountApi = {
   updateUser: (id, changes) => apiRequest(`/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: changes }),
   content: kind => apiRequest("/admin/content", { query: { kind, limit: 75 } }),
   deleteContent: (kind, id) => apiRequest(`/admin/content/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: "DELETE", body: {} }),
-  audit: () => apiRequest("/admin/audit")
+  audit: () => apiRequest("/admin/audit"),
+  emailOutbox: () => apiRequest("/admin/email-outbox")
 };
 
 
