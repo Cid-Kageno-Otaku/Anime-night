@@ -101,7 +101,8 @@ function identity(_data, authUser) {
   return { clientId: authUser.clientId, displayName: authUser.displayName };
 }
 
-const PASSWORD_ITERATIONS = 310000;
+// Cloudflare Workers WebCrypto currently caps PBKDF2 iterations at 100,000.
+const PASSWORD_ITERATIONS = 100000;
 const SESSION_DAYS = 30;
 const encoder = new TextEncoder();
 const toBase64Url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
