@@ -225,7 +225,7 @@ export default function App() {
         <div className="breadcrumb"><span>ANIME NIGHT</span><ChevronRight size={14}/><strong>{navItems.find(n=>n[0]===page)?.[1] || (page==="genre"?selectedGenre:t.discover)}</strong></div>
         <div className="top-actions">
           <button className="language-btn" onClick={()=>setLang(lang==="en"?"fa":"en")}><Globe2 size={16}/>{lang==="en"?"فارسی":"English"}</button>
-          <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account ? <span>{account.username.slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
+          <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account?.avatarUrl ? <img src={account.avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"50%"}}/> : account ? <span>{(account.displayName || account.username).slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
         </div>
       </header>
 
