@@ -111,7 +111,7 @@ async function passwordHash(password, saltValue) {
   const salt = saltValue ? fromBase64Url(saltValue) : crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS }, key, 256);
-  return `pbkdf2${PASSWORD_ITERATIONS}${toBase64Url(salt)}${toBase64Url(bits)}`;
+  return ["pbkdf2", PASSWORD_ITERATIONS, toBase64Url(salt), toBase64Url(bits)].join("$");
 }
 async function verifyPassword(password, stored) {
   const [scheme, iterations, salt, expected] = String(stored || "").split("$");
