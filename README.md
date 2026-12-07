@@ -43,7 +43,7 @@ The self-hosted runtime and complete migration instructions are in [SELF_HOSTING
 
 Every update merged or pushed to `main` triggers [the self-hosted release workflow](./.github/workflows/self-hosted-release.yml), which builds a versioned ZIP and publishes it under GitHub Releases. The ZIP contains the current source and deployment files; user data and secrets are deliberately excluded.
 
-To migrate existing Cloudflare data, export D1 and R2 first using `scripts/export-cloudflare.sh`, then import it on the target server with `scripts/import-selfhost.sh`. Keep the migration folder private: it contains account records, password hashes, sessions and user uploads.
+To migrate existing Cloudflare data, export D1 and R2 first using `bash scripts/export-cloudflare.sh`, then import it on the target server with `bash scripts/import-selfhost.sh`. Keep the migration folder private: it contains account records, password hashes, sessions and user uploads.
 
 ## Local development
 
