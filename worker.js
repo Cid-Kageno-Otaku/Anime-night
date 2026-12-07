@@ -479,9 +479,10 @@ async function handleApi(request, env) {
   if (path === "/api/admin/video-sources" && method === "POST") {
     if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
     const data = await bodyOf(request);
-    const channelId = String(data?.channelId || "").trim();
+    const rawChannelId = String(data?.channelId || "").trim();
+    const channelId = rawChannelId.match(/UC[A-Za-z0-9_-]{20,30}/)?.[0] || rawChannelId;
     const title = String(data?.title || "").trim();
-    if (!/^UC[A-Za-z0-9_-]{20,30}$/.test(channelId) || !validText(title, 80)) return json({ error: "Enter a valid YouTube channel ID (UC…) and channel title" }, 400);
+    if (!/^UC[A-Za-z0-9_-]{20,30}$/.test(channelId) || !validText(title, 80)) return json({ error: "Enter a valid YouTube channel ID (UC…) or /channel/ URL and channel title" }, 400);
     try {
       await db.prepare("INSERT INTO youtube_video_sources (id, channel_id, title, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(makeId(), channelId, title, authUser.id, now()).run();
@@ -986,6 +987,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith("/media/")) {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
       try {
         if (!env.DB || !env.MEDIA) return new Response("Media storage unavailable", { status: 503 });
         await setup(env.DB);
@@ -996,8 +998,9 @@ export default {
         if (!item || (item.status !== "approved" && item.userId !== viewer?.id && viewer?.role !== "super_admin")) return new Response("Not found", { status: 404 });
         const object = await env.MEDIA.get(key);
         if (!object) return new Response("Not found", { status: 404 });
-        const headers = new Headers();
+        const headers = new Headers(corsHeaders);
         object.writeHttpMetadata(headers);
+        headers.set("Access-Control-Allow-Origin", "*");
         headers.set("ETag", object.httpEtag);
         headers.set("Cache-Control", item.status === "approved" ? "public, max-age=3600" : "private, no-store");
         headers.set("X-Content-Type-Options", "nosniff");
