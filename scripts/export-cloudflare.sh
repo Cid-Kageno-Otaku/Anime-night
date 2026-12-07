@@ -8,6 +8,7 @@ npx wrangler d1 export anime-night-db --remote --output=./migration/anime-night-
 : "${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID}"
 : "${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY}"
 
+AWS_DEFAULT_REGION="auto" \
 AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
 AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
 aws s3 sync "s3://anime-night-media" "./migration/media" \
