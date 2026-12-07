@@ -222,6 +222,9 @@ async function setup(db) {
     id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL,
     target_type TEXT, target_id TEXT, details TEXT, created_at TEXT NOT NULL
   )`).run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON user_notifications (user_id, created_at DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON direct_messages (sender_id, recipient_id, created_at)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_follows_followed ON user_follows (followed_id, created_at DESC)").run();
   const watchlistColumns = await db.prepare("PRAGMA table_info(community_watchlist)").all();
   if (!watchlistColumns.results.some(column => column.name === "anime_data")) {
     await db.prepare("ALTER TABLE community_watchlist ADD COLUMN anime_data TEXT").run();
