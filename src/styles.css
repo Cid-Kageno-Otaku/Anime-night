@@ -219,3 +219,4 @@
 .rtl .creation-form .community-primary{justify-self:start}
 @media(max-width:650px){.youtube-feed-grid,.creation-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.youtube-feed-copy,.creation-card-copy{padding:9px}.youtube-feed-copy strong,.creation-card-copy strong{font-size:11px}.creation-review-card{display:grid}.creation-review-preview{width:100%;max-height:230px}.youtube-source-form{grid-template-columns:1fr}.creation-form{padding:14px}}
 @media(max-width:380px){.youtube-feed-grid,.creation-grid{grid-template-columns:1fr}}
+\n.youtube-feed-grid.online-feed .youtube-embed-wrap{aspect-ratio:16/9}\n.youtube-feed-grid.shorts-feed .youtube-embed-wrap{aspect-ratio:9/16}\n.media-tab-count{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 4px;border-radius:20px;background:#ffffff12;font-size:10px}\n
