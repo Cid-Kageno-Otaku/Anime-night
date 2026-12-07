@@ -38,14 +38,14 @@ Do this before switching DNS or disabling the Cloudflare deployment.
    - `R2_SECRET_ACCESS_KEY`: the R2 S3 secret.
 4. Run:
    ```bash
-   ./scripts/export-cloudflare.sh
+   bash scripts/export-cloudflare.sh
    ```
    This exports the D1 database to `migration/anime-night-d1.sql` and copies R2 objects to `migration/media/`. Treat the migration folder as sensitive: it contains user records, password hashes, sessions and uploaded files. Do not publish it.
 5. Copy the entire project folder, including the `migration/` directory, to the new server. Create `.env` and set the domain.
 6. Run:
    ```bash
    docker compose build
-   ./scripts/import-selfhost.sh
+   bash scripts/import-selfhost.sh
    docker compose up -d
    ```
    The import script stops the app, imports the SQL into the local D1-compatible database and restores media objects into the local R2-compatible store.
