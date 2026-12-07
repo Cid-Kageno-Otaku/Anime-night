@@ -363,7 +363,7 @@ async function handleApi(request, env) {
 
   // Topics
   if (path === "/api/topics" && method === "GET") {
-    const clientId = url.searchParams.get("clientId") || "";
+    const clientId = authUser?.clientId || "";
     const hasGroupFilter = url.searchParams.has("groupId");
     const groupId = url.searchParams.get("groupId");
     if (groupId) {
@@ -424,7 +424,7 @@ async function handleApi(request, env) {
     if (!topic) return json({ error: "Topic not found" }, 404);
     if (topic.groupId) {
       const group = await db.prepare("SELECT visibility FROM community_groups WHERE id = ?").bind(topic.groupId).first();
-      const clientId = url.searchParams.get("clientId") || "";
+      const clientId = authUser?.clientId || "";
       if (group?.visibility === "private") {
         const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(topic.groupId, clientId).first();
         if (!member) return json({ error: "Private group access denied" }, 403);
@@ -554,7 +554,7 @@ async function handleApi(request, env) {
 
   // Groups
   if (path === "/api/groups" && method === "GET") {
-    const clientId = url.searchParams.get("clientId");
+    const clientId = authUser?.clientId || "";
 
     if (!clientId) return json({ error: "clientId required" }, 400);
 
@@ -640,7 +640,7 @@ async function handleApi(request, env) {
 
   // Watchlist / favorites
   if (path === "/api/watchlist" && method === "GET") {
-    const clientId = url.searchParams.get("clientId");
+    const clientId = authUser?.clientId || "";
     if (!clientId) return json({ error: "clientId required" }, 400);
 
     const result = await db.prepare(
