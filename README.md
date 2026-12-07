@@ -31,7 +31,7 @@ Deploy the Worker after adding the binding. Until R2 is enabled and bound, the u
 
 ## Configure the YouTube feed
 
-A Super Admin or Admin can add public YouTube channel IDs from the Admin Panel. Use a channel ID beginning with `UC` (or paste a `/channel/UC…` URL). The feed reads the channel's public YouTube RSS feed and embeds videos with YouTube's privacy-enhanced player. It does not download or rehost YouTube videos. The RSS feed includes channel uploads, which may include both Shorts and regular videos.
+A Super Admin can add public YouTube channel IDs from the Admin Panel. Use a channel ID beginning with `UC` (or paste a `/channel/UC…` URL). The feed reads the channel's public YouTube RSS feed and embeds videos with YouTube's privacy-enhanced player. It does not download or rehost YouTube videos. The RSS feed includes channel uploads, which may include both Shorts and regular videos.
 
 ## Creator upload moderation
 
