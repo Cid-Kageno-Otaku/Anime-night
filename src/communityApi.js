@@ -2,6 +2,8 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://anime-night.cidk
 const CLIENT_KEY = "anime-night-client-id";
 const NAME_KEY = "anime-night-display-name";
 const LEGACY_STORE = "anime-night-community-v1";
+const AUTH_TOKEN_KEY = "anime-night-auth-token";
+const AUTH_USER_KEY = "anime-night-auth-user";
 
 function getClientId() {
   let id = localStorage.getItem(CLIENT_KEY);
@@ -12,7 +14,25 @@ function getClientId() {
   return id;
 }
 
+export function getStoredAccount() {
+  try { return JSON.parse(localStorage.getItem(AUTH_USER_KEY) || "null"); }
+  catch { return null; }
+}
+export function getAuthToken() { return localStorage.getItem(AUTH_TOKEN_KEY) || ""; }
+function saveAuthSession(result) {
+  localStorage.setItem(AUTH_TOKEN_KEY, result.token);
+  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
+  localStorage.setItem(NAME_KEY, result.user.username);
+  return result.user;
+}
+export function clearAuthSession() {
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
+}
+
 export function getCommunityIdentity(displayName) {
+  const account = getStoredAccount();
+  if (account?.id) return { clientId: account.id, displayName: account.username };
   const savedName = String(displayName || localStorage.getItem(NAME_KEY) || "").trim();
   if (savedName) localStorage.setItem(NAME_KEY, savedName);
   return { clientId: getClientId(), displayName: savedName || "Anime Night User" };
@@ -23,14 +43,47 @@ export async function apiRequest(path, { method = "GET", body, query } = {}) {
   if (query) for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   }
+  const token = getAuthToken();
+  const headers = {};
+  if (body) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(url, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    method, headers: Object.keys(headers).length ? headers : undefined,
     body: body ? JSON.stringify(body) : undefined
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || `API request failed (${response.status})`);
   return payload;
+}
+
+export async function registerAccount({ email, username, password }) {
+  const result = await apiRequest("/auth/register", {
+    method: "POST",
+    body: { email, username, password, legacyClientId: getClientId() }
+  });
+  return saveAuthSession(result);
+}
+export async function loginAccount({ identifier, password }) {
+  const result = await apiRequest("/auth/login", {
+    method: "POST",
+    body: { identifier, password, legacyClientId: getClientId() }
+  });
+  return saveAuthSession(result);
+}
+export async function logoutAccount() {
+  try { if (getAuthToken()) await apiRequest("/auth/logout", { method: "POST", body: {} }); }
+  finally { clearAuthSession(); }
+}
+export async function refreshAccount() {
+  if (!getAuthToken()) return null;
+  try {
+    const result = await apiRequest("/auth/me");
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
+    return result.user;
+  } catch {
+    clearAuthSession();
+    return null;
+  }
 }
 
 export async function migrateLegacyCommunity(displayName, watchlist = []) {
