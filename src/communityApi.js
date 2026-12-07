@@ -1,4 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://anime-night.cidkageno2006129.workers.dev").replace(/\/$/, "");
 const CLIENT_KEY = "anime-night-client-id";
 const NAME_KEY = "anime-night-display-name";
 const LEGACY_STORE = "anime-night-community-v1";
