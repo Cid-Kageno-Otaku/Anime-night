@@ -6,9 +6,9 @@ const USER_STORE = "anime-night-display-name";
 const dateText = (value, fa) => new Date(value).toLocaleString(fa ? "fa-IR" : "en-US");
 const errorText = (error, fa) => error?.message || (fa ? "خطا در ارتباط با سرور" : "Could not connect to the server");
 
-export function AnimeComments({ anime, lang }) {
+export function AnimeComments({ anime, lang, account, onOpenAccount }) {
   const fa = lang === "fa";
-  const [name, setName] = useState(() => localStorage.getItem(USER_STORE) || "");
+  const [name, setName] = useState(() => account?.username || "");
   const [comments, setComments] = useState([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,11 +25,13 @@ export function AnimeComments({ anime, lang }) {
     } catch (e) { setError(errorText(e, fa)); }
   }, [animeId, fa]);
 
+  useEffect(() => { setName(account?.username || ""); }, [account?.id, account?.username]);
   useEffect(() => { load(); }, [load]);
 
   async function addComment(e) {
     e.preventDefault();
-    if (!draft.trim() || !name.trim() || busy) return;
+    if (!account) { onOpenAccount?.(); return; }
+    if (!draft.trim() || busy) return;
     setBusy(true); setError("");
     try {
       await communityApi.addComment(getCommunityIdentity(name), animeId, draft.trim());
@@ -49,24 +51,24 @@ export function AnimeComments({ anime, lang }) {
   return <section className="an-comments">
     <div className="community-section-title"><div><h3>{fa ? "نظرات کاربران" : "Community comments"}</h3><p>{fa ? "دیدگاهت درباره این انیمه را بنویس." : "Share your thoughts about this anime."}</p></div><span>{comments.length}</span></div>
     <form className="community-compose compact" onSubmit={addComment}>
-      <input value={name} onChange={e=>setName(e.target.value)} onBlur={()=>{if(name.trim())localStorage.setItem(USER_STORE,name.trim());}} placeholder={fa ? "نام نمایشی" : "Display name"} maxLength={32}/>
+      {account ? <input value={account.username} readOnly aria-label={fa ? "نام کاربری" : "Username"}/> : <button type="button" className="account-required-prompt" onClick={onOpenAccount}>{fa ? "برای ثبت نظر وارد حساب شو" : "Sign in to post a comment"}</button>}
       <textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder={fa ? "نظر خودت را بنویس..." : "Write a comment..."} maxLength={1200}/>
-      <button className="community-primary" disabled={!draft.trim() || !name.trim() || busy}><Send size={15}/>{fa ? "ارسال نظر" : "Post comment"}</button>
+      <button className="community-primary" disabled={!account || !draft.trim() || busy}><Send size={15}/>{fa ? "ارسال نظر" : "Post comment"}</button>
     </form>
     {error && <div className="community-local-note">{error}</div>}
     <div className="community-list">
       {comments.length === 0 && <div className="community-empty">{fa ? "هنوز نظری ثبت نشده؛ اولین نفر باش!" : "No comments yet. Start the conversation."}</div>}
       {comments.map(c=><article className="community-post small-post" key={c.id}>
-        <div className="community-post-head"><div className="community-avatar">{String(c.author || "?").slice(0,1).toUpperCase()}</div><div><strong>{c.author}</strong><small>{dateText(c.createdAt, fa)}</small></div><button className="community-icon-btn danger" title={fa ? "حذف" : "Delete"} onClick={()=>removeComment(c.id)}><Trash2 size={14}/></button></div>
+        <div className="community-post-head"><div className="community-avatar">{String(c.author || "?").slice(0,1).toUpperCase()}</div><div><strong>{c.author}</strong><small>{dateText(c.createdAt, fa)}</small></div>{account && <button className="community-icon-btn danger" title={fa ? "حذف" : "Delete"} onClick={()=>removeComment(c.id)}><Trash2 size={14}/></button>}</div>
         <p>{c.content}</p>
       </article>)}
     </div>
   </section>;
 }
 
-export default function Community({ lang }) {
+export default function Community({ lang, account, onOpenAccount }) {
   const fa = lang === "fa";
-  const [name, setName] = useState(() => localStorage.getItem(USER_STORE) || "");
+  const [name, setName] = useState(() => account?.username || "");
   const [groups, setGroups] = useState([]);
   const [topics, setTopics] = useState([]);
   const [replies, setReplies] = useState({});
@@ -83,9 +85,10 @@ export default function Community({ lang }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const identity = getCommunityIdentity(name);
-  const displayName = name.trim();
+  const displayName = account?.username || "";
 
   const loadData = useCallback(async (groupId = null) => {
+    if (!account) { setGroups([]); setTopics([]); setReplies({}); return; }
     setBusy(true); setError("");
     try {
       const user = getCommunityIdentity(name);
@@ -103,20 +106,13 @@ export default function Community({ lang }) {
       setReplies(Object.fromEntries(replyPairs));
     } catch (e) { setError(errorText(e, fa)); }
     finally { setBusy(false); }
-  }, [name, fa]);
+  }, [name, fa, account?.id]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        await migrateLegacyCommunity(name);
-      } catch (e) {
-        if (!cancelled) setError(errorText(e, fa));
-      }
-      if (!cancelled) await loadData();
-    })();
-    return () => { cancelled = true; };
-  }, []);
+    setName(account?.username || "");
+    if (account) loadData();
+    else { setGroups([]); setTopics([]); setReplies({}); }
+  }, [account?.id, account?.username, loadData]);
 
   useEffect(() => {
     if (displayName) localStorage.setItem(USER_STORE, displayName);
@@ -127,6 +123,7 @@ export default function Community({ lang }) {
 
   async function createTopic(e) {
     e.preventDefault();
+    if (!account) { onOpenAccount?.(); return; }
     if (!displayName || !title.trim() || !body.trim()) return;
     setBusy(true); setError("");
     try {
@@ -141,6 +138,7 @@ export default function Community({ lang }) {
 
   async function createGroup(e) {
     e.preventDefault();
+    if (!account) { onOpenAccount?.(); return; }
     if (!displayName || !groupName.trim()) return;
     setBusy(true); setError("");
     try {
@@ -157,7 +155,7 @@ export default function Community({ lang }) {
 
   async function addReply(topicId) {
     const content = (replyDrafts[topicId] || "").trim();
-    if (!content || !displayName) return;
+    if (!content || !displayName) { if (!account) onOpenAccount?.(); return; }
     try {
       await communityApi.addReply(getCommunityIdentity(name), topicId, content);
       setReplyDrafts(old => ({ ...old, [topicId]: "" }));
@@ -167,7 +165,7 @@ export default function Community({ lang }) {
   }
 
   async function toggleLike(id) {
-    if (!displayName) return;
+    if (!displayName) { if (!account) onOpenAccount?.(); return; }
     try {
       await communityApi.toggleLike(getCommunityIdentity(name), id);
       await loadData(tab === "groups" ? activeGroup?.id : null);
@@ -208,7 +206,7 @@ export default function Community({ lang }) {
         <button className={tab==="groups"?"active":""} onClick={()=>{setTab("groups");setActiveGroup(null);loadData();}}><Users size={16}/>{fa?"گروه‌ها":"Groups"}</button>
       </div>
       <div className="community-actions">
-        <input value={name} onChange={e=>setName(e.target.value)} onBlur={()=>{if(displayName)localStorage.setItem(USER_STORE,displayName);}} placeholder={fa?"نام نمایشی شما":"Your display name"} maxLength={32}/>
+        {account ? <input value={account.username} readOnly aria-label={fa ? "نام کاربری" : "Username"}/> : <button className="community-secondary" onClick={onOpenAccount}><UserRound size={16}/>{fa ? "ورود یا ساخت حساب" : "Sign in / Register"}</button>}
         {tab==="groups" && <button className="community-secondary" onClick={()=>setShowGroup(true)}><Plus size={16}/>{fa?"ساخت گروه":"Create group"}</button>}
         {(tab==="free" || activeGroup) && <button className="community-primary" onClick={()=>setShowTopic(true)}><Plus size={16}/>{fa?"موضوع جدید":"New topic"}</button>}
       </div>
