@@ -246,6 +246,7 @@ async function handleApi(request, env) {
   // Topics
   if (path === "/api/topics" && method === "GET") {
     const clientId = url.searchParams.get("clientId") || "";
+    const hasGroupFilter = url.searchParams.has("groupId");
     const groupId = url.searchParams.get("groupId");
     if (groupId) {
       const group = await db.prepare("SELECT id, visibility, client_id FROM community_groups WHERE id = ?").bind(groupId).first();
@@ -261,9 +262,9 @@ async function handleApi(request, env) {
        (SELECT COUNT(*) FROM community_topic_likes l WHERE l.topic_id = t.id) AS likes,
        (SELECT COUNT(*) FROM community_topic_likes l WHERE l.topic_id = t.id AND l.client_id = ?) AS liked
        FROM community_topics t
-       WHERE ((? IS NULL AND t.group_id IS NULL) OR t.group_id = ?)
+       WHERE (? = 0 OR t.group_id = ?)
        ORDER BY t.created_at DESC`
-    ).bind(clientId, groupId, groupId).all();
+    ).bind(clientId, hasGroupFilter ? 1 : 0, groupId).all();
     return json({ success: true, topics: result.results });
   }
 
