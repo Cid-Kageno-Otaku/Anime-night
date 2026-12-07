@@ -374,7 +374,7 @@ async function handleApi(request, env) {
     return json({ success: true, entries: result.results });
   }
 
-  // Public YouTube feed: channel uploads are read from YouTube's public RSS feeds.
+  // Public YouTube feed. Shorts are classified by checking YouTube's own /shorts/ route.
   if (path === "/api/videos/feed" && method === "GET") {
     const sourceRows = await db.prepare("SELECT id, channel_id AS channelId, title FROM youtube_video_sources ORDER BY created_at DESC LIMIT 12").all();
     const batches = await Promise.all(sourceRows.results.map(async source => {
@@ -382,12 +382,12 @@ async function handleApi(request, env) {
         const response = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(source.channelId)}`, { headers: { "Accept": "application/atom+xml, application/xml, text/xml" } });
         if (!response.ok) return [];
         const xml = await response.text();
-        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match => match[1]);
+        const entries = [...xml.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/g)].slice(0, 8).map(match => match[1]);
         const readTag = (entry, tag) => {
           const match = entry.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
-          return match ? match[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
+          return match ? match[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
         };
-        return entries.map(entry => {
+        const candidates = entries.map(entry => {
           const videoId = readTag(entry, "yt:videoId");
           if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
           return { id: videoId, title: readTag(entry, "title"), channel: source.title,
@@ -396,10 +396,27 @@ async function handleApi(request, env) {
             embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
             watchUrl: `https://www.youtube.com/watch?v=${videoId}` };
         }).filter(Boolean);
+        return await Promise.all(candidates.map(async video => {
+          try {
+            const probe = await fetch(`https://www.youtube.com/shorts/${video.id}`, {
+              redirect: "follow", headers: { "Accept": "text/html", "User-Agent": "Mozilla/5.0 (compatible; AnimeNightFeed/1.0)" }
+            });
+            const finalPath = new URL(probe.url || `https://www.youtube.com/shorts/${video.id}`).pathname;
+            if (/\\/shorts\\//.test(finalPath)) video.isShort = true;
+            else if (/\\/watch/.test(finalPath)) video.isShort = false;
+            else if (/(^|\\s)#?shorts?(\\s|$)/i.test(video.title)) video.isShort = true;
+            else video.isShort = null;
+          } catch {
+            video.isShort = /(^|\\s)#?shorts?(\\s|$)/i.test(video.title) ? true : null;
+          }
+          return video;
+        }));
       } catch { return []; }
     }));
-    const videos = batches.flat().sort((a,b) => new Date(b.publishedAt) - new Date(a.publishedAt)).slice(0, 60);
-    return json({ success: true, videos, sourceCount: sourceRows.results.length });
+    const allVideos = batches.flat().sort((a,b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+    const shorts = allVideos.filter(video => video.isShort === true).slice(0, 40);
+    const videos = allVideos.filter(video => video.isShort !== true).slice(0, 60);
+    return json({ success: true, videos, shorts, sourceCount: sourceRows.results.length });
   }
 
   if (path === "/api/creations" && method === "GET") {
