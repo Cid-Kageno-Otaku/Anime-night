@@ -427,6 +427,17 @@ async function handleApi(request, env) {
     if (file.size > 50 * 1024 * 1024) return json({ error: "Maximum upload size is 50 MB" }, 413);
     if (!allowedTypes.includes(file.type)) return json({ error: "Supported formats: JPG, PNG, WebP, GIF, MP4, WebM and MOV" }, 415);
     if (!validText(title, 90) || description.length > 500 || !allowedCategories.includes(category)) return json({ error: "Check the title, description and category" }, 400);
+    const pendingCount = await db.prepare("SELECT COUNT(*) AS count FROM community_creations WHERE user_id = ? AND status = 'pending'").bind(authUser.id).first();
+    if (pendingCount.count >= 5) return json({ error: "You can have up to 5 submissions waiting for review at a time" }, 429);
+    const signature = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    const ascii = (start, end) => String.fromCharCode(...signature.slice(start, end));
+    const validSignature = file.type === "image/jpeg" ? signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff
+      : file.type === "image/png" ? ascii(0, 8) === "\x89PNG\r\n\x1a\n"
+      : file.type === "image/gif" ? ["GIF87a", "GIF89a"].includes(ascii(0, 6))
+      : file.type === "image/webp" ? ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP"
+      : file.type === "video/webm" ? signature[0] === 0x1a && signature[1] === 0x45 && signature[2] === 0xdf && signature[3] === 0xa3
+      : ["video/mp4", "video/quicktime"].includes(file.type) ? ascii(4, 8) === "ftyp" : false;
+    if (!validSignature) return json({ error: "The file content does not match its declared format" }, 415);
     const extension = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif", "video/mp4":"mp4", "video/webm":"webm", "video/quicktime":"mov" })[file.type];
     const id = makeId();
     const mediaKey = `creations/${id}.${extension}`;
