@@ -6,7 +6,7 @@ export default function SocialHub({ account, lang = "en" }) {
   const fa = lang === "fa";
   const [tab,setTab] = useState("people"), [query,setQuery] = useState(""), [users,setUsers] = useState([]);
   const [notifications,setNotifications] = useState([]), [unread,setUnread] = useState(0);
-  const [following,setFollowing] = useState([]), [selected,setSelected] = useState(null);
+  const [following,setFollowing] = useState([]), [selected,setSelected] = useState(null), [profile,setProfile] = useState(null);
   const [messages,setMessages] = useState([]), [draft,setDraft] = useState("");
   const [busy,setBusy] = useState(false), [error,setError] = useState("");
   const t = useMemo(()=>fa?{
@@ -25,6 +25,7 @@ export default function SocialHub({ account, lang = "en" }) {
   async function loadUsers(){setBusy(true);setError("");try{const [u,f]=await Promise.all([socialApi.users(query),socialApi.following()]);setUsers(u.users||[]);setFollowing(f.users||[]);}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function loadNotifications(){setBusy(true);setError("");try{const r=await socialApi.notifications();setNotifications(r.notifications||[]);setUnread(r.unread||0);}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function loadMessages(user){if(!user)return;setSelected(user);setTab("messages");try{const r=await socialApi.messages(user.id);setMessages(r.messages||[]);}catch(e){setError(e.message);}}
+  async function viewProfile(user){try{const r=await socialApi.profile(user.username);setProfile(r);}catch(e){setError(e.message);}}
   useEffect(()=>{loadUsers();loadNotifications();},[]);
   useEffect(()=>{if(tab==="people")loadUsers();if(tab==="notifications")loadNotifications();},[tab]);
   async function toggleFollow(user){try{const isFollowing=following.some(x=>x.id===user.id);if(isFollowing){await socialApi.unfollow(user.id);setFollowing(old=>old.filter(x=>x.id!==user.id));}else{await socialApi.follow(user.id);setFollowing(old=>[user,...old]);}}catch(e){setError(e.message);}}
@@ -42,13 +43,14 @@ export default function SocialHub({ account, lang = "en" }) {
       <div className="social-card"><label className="social-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&loadUsers()} placeholder={t.search}/><button onClick={loadUsers}>{t.refresh}</button></label>
         <div className="social-user-list">{users.filter(u=>u.id!==account?.id).map(user=>{const isFollowing=following.some(x=>x.id===user.id);return <article className="social-user" key={user.id}>
           <div className="social-avatar">{user.avatarUrl?<img src={user.avatarUrl} alt=""/>:(user.displayName||user.username).slice(0,1).toUpperCase()}</div>
-          <div className="social-user-copy"><strong>{user.displayName||user.username}</strong><span>@{user.username}</span>{user.bio&&<small>{user.bio}</small>}</div>
+          <div className="social-user-copy"><button className="social-profile-link" onClick={()=>viewProfile(user)}><strong>{user.displayName||user.username}</strong></button><span>@{user.username}</span>{user.bio&&<small>{user.bio}</small>}</div>
           <button className="social-follow" onClick={()=>toggleFollow(user)}>{isFollowing?<><UserCheck size={14}/>{t.following}</>:<><UserPlus size={14}/>{t.follow}</>}</button>
           <button className="social-message" onClick={()=>loadMessages(user)}><MessageCircle size={15}/>{t.open}</button>
         </article>;})}{!users.length&&<p className="control-muted">{t.empty}</p>}</div>
       </div>
       <aside className="social-card"><h3>{t.following}</h3>{following.length?following.map(u=><button className="social-following-row" key={u.id} onClick={()=>loadMessages(u)}><span className="social-avatar small">{u.avatarUrl?<img src={u.avatarUrl} alt=""/>:(u.displayName||u.username).slice(0,1).toUpperCase()}</span><span>@{u.username}</span><MessageCircle size={14}/></button>):<p className="control-muted">{t.empty}</p>}</aside>
     </div>}
+    {profile&&<div className="social-card social-public-profile"><button className="control-action" onClick={()=>setProfile(null)}>{fa?"بستن":"Close"}</button><div className="social-chat-head"><div className="social-avatar">{profile.user.avatarUrl?<img src={profile.user.avatarUrl} alt=""/>:(profile.user.displayName||profile.user.username).slice(0,1).toUpperCase()}</div><div><strong>{profile.user.displayName||profile.user.username}</strong><small>@{profile.user.username}</small></div></div><p>{profile.user.bio||t.empty}</p><div className="control-tags"><span>{fa?"دنبال‌کننده":"Followers"}: {profile.stats.followers}</span><span>{fa?"دنبال‌شونده":"Following"}: {profile.stats.following}</span><span>{fa?"موضوع‌ها":"Topics"}: {profile.stats.topics}</span></div><div className="social-profile-actions"><button className="social-follow" onClick={()=>toggleFollow(profile.user)}>{profile.isFollowing?t.following:t.follow}</button><button className="social-message" onClick={()=>{setProfile(null);loadMessages(profile.user);}}>{t.open}</button></div></div>}
     {tab==="messages"&&<div className="social-chat social-card">
       {selected?<><div className="social-chat-head"><div className="social-avatar">{(selected.displayName||selected.username).slice(0,1).toUpperCase()}</div><div><strong>{selected.displayName||selected.username}</strong><small>@{selected.username}</small></div></div>
         <div className="social-chat-messages">{messages.map(m=><div key={m.id} className={m.senderId===account?.id?"mine":"theirs"}><p>{m.content}</p><small>{new Date(m.createdAt).toLocaleString(fa?"fa-IR":"en-US")}</small></div>)}</div>
