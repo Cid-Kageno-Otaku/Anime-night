@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MessageCircle, Users, Plus, Lock, Globe, Send, Heart, ArrowLeft, Trash2, UserRound, X } from "lucide-react";
-import { communityApi, getCommunityIdentity, migrateLegacyCommunity } from "./communityApi";
+import { communityApi, getCommunityIdentity } from "./communityApi";
 
 const USER_STORE = "anime-night-display-name";
 const dateText = (value, fa) => new Date(value).toLocaleString(fa ? "fa-IR" : "en-US");
@@ -14,7 +14,6 @@ export function AnimeComments({ anime, lang, account, onOpenAccount }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const animeId = String(anime?.id || "");
-  const identity = getCommunityIdentity(name);
 
   const load = useCallback(async () => {
     if (!animeId) return;
