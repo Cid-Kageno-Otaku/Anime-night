@@ -5,24 +5,31 @@ Anime Night is a bilingual (Persian/English), dark-themed anime discovery and co
 ## Current features
 
 - Anime discovery, search, characters, genres, and anime news (AniList and Jikan public APIs)
-- Local favorites/watchlist
-- Free Discussion forum: create topics, reply, and like
-- User-created public/private group shells, with topics inside groups
-- Anime detail comments
+- Shared favorites/watchlist stored in Cloudflare D1
+- Shared free-discussion topics, replies, and likes
+- Public and owner-only private group shells with group topics
+- Shared anime detail comments
 - Responsive dark interface and Persian RTL support
 - Anime Night branding with a moon symbol between the two words
 
-## Important storage limitation in this version
+## Data storage and identity
 
-Community posts, replies, anime comments, groups, display name, and favorites are stored in the visitor's browser using `localStorage`.
+Community topics, replies, likes, groups, anime comments, and favorites are stored in the Cloudflare D1 database through the Worker API. The frontend imports existing browser-local community data and favorites once after the API becomes available. The old localStorage values are left in place as a recovery copy.
 
-This means:
-- They remain after refresh and normal site redeploys in the same browser profile.
-- They are **not shared between different visitors or devices**.
-- Clearing browser/site data can erase them.
-- Display names are not authenticated identities. Private groups are only a local prototype and are not secure access-controlled groups.
+The current identity is a browser-generated client ID plus a display name. It persists in the same browser profile, but it is **not an authenticated account** and can be copied or spoofed. Consequently, owner-only actions and private group visibility are best-effort, not a security boundary. Do not store sensitive information in private groups. Add real authentication and server-verified authorization before treating private groups as secure.
 
-For real shared, durable community data and real private groups, the next step is to connect Cloudflare D1 (Cloudflare-managed database) and add authenticated user accounts. This does not require a separate VPS, but it does require creating a D1 database and binding it to this Worker.
+## Cloudflare configuration
+
+The project uses the Worker in `worker.js` and the D1 binding in `wrangler.toml`.
+
+Verify in Cloudflare that:
+
+1. The Worker is named `anime-night`.
+2. Its D1 binding is named `DB`.
+3. The binding points to the database named `anime-night-db` and the database ID configured in `wrangler.toml`.
+4. The Worker is deployed with the current `worker.js` and static assets.
+
+The Worker creates its tables on first API use and adds the `group_id` and `anime_data` columns to older databases when needed.
 
 ## Run locally
 
@@ -33,13 +40,11 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally http://localhost:5173).
+Open the local URL printed by Vite (normally http://localhost:5173). To use the deployed Worker while running Vite locally, set `VITE_API_BASE_URL` to the Worker origin before starting Vite.
 
 ## Deploy to Cloudflare Workers
 
-This project is configured to deploy the Vite build as static assets through a Cloudflare Worker.
-
-1. Push the project files to the GitHub repository.
+1. Push or merge the project files to the GitHub repository.
 2. In Cloudflare Workers, connect the repository or deploy with Wrangler.
 3. Build command: `npm run build`
 4. Deploy command: `npx wrangler deploy`
@@ -54,10 +59,10 @@ npx wrangler dev
 
 Cloudflare will provide a `workers.dev` address. A custom domain is optional.
 
-## Build locally
+## Build
 
 ```bash
 npm run build
 ```
 
-The production files are generated in `dist/`.
+The production files are generated in `dist/`. GitHub Actions runs this build on pushes to the integration branch and on pull requests targeting `main`.
