@@ -13,9 +13,9 @@ function getClientId() {
 }
 
 export function getCommunityIdentity(displayName) {
-  const name = String(displayName || localStorage.getItem(NAME_KEY) || "").trim();
-  if (name) localStorage.setItem(NAME_KEY, name);
-  return { clientId: getClientId(), displayName: name };
+  const savedName = String(displayName || localStorage.getItem(NAME_KEY) || "").trim();
+  if (savedName) localStorage.setItem(NAME_KEY, savedName);
+  return { clientId: getClientId(), displayName: savedName || "Anime Night User" };
 }
 
 export async function apiRequest(path, { method = "GET", body, query } = {}) {
