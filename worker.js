@@ -385,7 +385,7 @@ async function handleApi(request, env) {
         const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match => match[1]);
         const readTag = (entry, tag) => {
           const match = entry.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
-          return match ? match[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
+          return match ? match[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
         };
         return entries.map(entry => {
           const videoId = readTag(entry, "yt:videoId");
@@ -430,7 +430,7 @@ async function handleApi(request, env) {
     const extension = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif", "video/mp4":"mp4", "video/webm":"webm", "video/quicktime":"mov" })[file.type];
     const id = makeId();
     const mediaKey = `creations/${id}.${extension}`;
-    await env.MEDIA.put(mediaKey, await file.arrayBuffer(), { httpMetadata: { contentType: file.type, cacheControl: "private, max-age=0" } });
+    await env.MEDIA.put(mediaKey, file.stream(), { httpMetadata: { contentType: file.type, cacheControl: "private, max-age=0" } });
     try {
       await db.prepare("INSERT INTO community_creations (id, user_id, title, description, category, media_key, media_type, original_filename, file_size, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
         .bind(id, authUser.id, title, description, category, mediaKey, file.type, String(file.name || `upload.${extension}`).slice(0, 180), file.size, now()).run();
