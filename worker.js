@@ -262,9 +262,9 @@ async function handleApi(request, env) {
        (SELECT COUNT(*) FROM community_topic_likes l WHERE l.topic_id = t.id) AS likes,
        (SELECT COUNT(*) FROM community_topic_likes l WHERE l.topic_id = t.id AND l.client_id = ?) AS liked
        FROM community_topics t
-       WHERE (? = 0 OR t.group_id = ?)
+       WHERE ((? = 0 AND t.group_id IS NULL) OR (? = 1 AND t.group_id = ?))
        ORDER BY t.created_at DESC`
-    ).bind(clientId, hasGroupFilter ? 1 : 0, groupId).all();
+    ).bind(clientId, hasGroupFilter ? 1 : 0, hasGroupFilter ? 1 : 0, groupId).all();
     return json({ success: true, topics: result.results });
   }
 
@@ -302,14 +302,21 @@ async function handleApi(request, env) {
   const repliesMatch = path.match(/^\/api\/topics\/([^/]+)\/replies$/);
 
   if (repliesMatch && method === "GET") {
+    const topic = await db.prepare("SELECT group_id AS groupId FROM community_topics WHERE id = ?").bind(repliesMatch[1]).first();
+    if (!topic) return json({ error: "Topic not found" }, 404);
+    if (topic.groupId) {
+      const group = await db.prepare("SELECT visibility FROM community_groups WHERE id = ?").bind(topic.groupId).first();
+      const clientId = url.searchParams.get("clientId") || "";
+      if (group?.visibility === "private") {
+        const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(topic.groupId, clientId).first();
+        if (!member) return json({ error: "Private group access denied" }, 403);
+      }
+    }
     const result = await db.prepare(
       `SELECT id, topic_id AS topicId, author,
        content, created_at AS createdAt
-       FROM community_replies
-       WHERE topic_id = ?
-       ORDER BY created_at ASC`
+       FROM community_replies WHERE topic_id = ? ORDER BY created_at ASC`
     ).bind(repliesMatch[1]).all();
-
     return json({ success: true, replies: result.results });
   }
 
@@ -323,10 +330,17 @@ async function handleApi(request, env) {
     }
 
     const topic = await db.prepare(
-      "SELECT id FROM community_topics WHERE id = ?"
+      "SELECT id, group_id AS groupId FROM community_topics WHERE id = ?"
     ).bind(topicId).first();
 
     if (!topic) return json({ error: "Topic not found" }, 404);
+    if (topic.groupId) {
+      const group = await db.prepare("SELECT visibility FROM community_groups WHERE id = ?").bind(topic.groupId).first();
+      if (group?.visibility === "private") {
+        const member = await db.prepare("SELECT 1 FROM community_group_members WHERE group_id = ? AND client_id = ?").bind(topic.groupId, user.clientId).first();
+        if (!member) return json({ error: "Private group access denied" }, 403);
+      }
+    }
 
     const id = makeId();
 
