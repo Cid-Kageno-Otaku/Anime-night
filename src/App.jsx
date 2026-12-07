@@ -10,6 +10,7 @@ import { communityApi, getCommunityIdentity, getStoredAccount, migrateLegacyComm
 import AccountModal from "./AccountModal";
 import { UserPanel, AdminPanel } from "./ControlPanels";
 import { VideoFeed, CreationsGallery } from "./MediaHub";
+import SocialHub from "./SocialHub";
 
 const GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"];
 const translations = {
@@ -192,7 +193,7 @@ export default function App() {
     ["genres",t.genres,Layers],["news",t.news,Newspaper],
     ["videos", lang === "fa" ? "فید ویدئو" : "Video Feed", Clapperboard],
     ["creations", lang === "fa" ? "آثار کاربران" : "Creations", Images],
-    ["forum",t.forum,MessageCircle],["favorites",t.favorites,Heart],
+    ["forum",t.forum,MessageCircle],["social", lang === "fa" ? "ارتباط کاربران" : "Community", MessageCircle],["favorites",t.favorites,Heart],
     ...(account ? [["account", lang === "fa" ? "پنل کاربری" : "My account", UserRound]] : []),
     ...(account && ["moderator","admin","super_admin"].includes(account.role) ? [["admin", lang === "fa" ? "پنل مدیریت" : "Admin panel", ShieldCheck]] : [])
   ];
@@ -224,7 +225,7 @@ export default function App() {
         <div className="breadcrumb"><span>ANIME NIGHT</span><ChevronRight size={14}/><strong>{navItems.find(n=>n[0]===page)?.[1] || (page==="genre"?selectedGenre:t.discover)}</strong></div>
         <div className="top-actions">
           <button className="language-btn" onClick={()=>setLang(lang==="en"?"fa":"en")}><Globe2 size={16}/>{lang==="en"?"فارسی":"English"}</button>
-          <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account ? <span>{account.username.slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
+          <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account?.avatarUrl ? <img src={account.avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"50%"}}/> : account ? <span>{(account.displayName || account.username).slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
         </div>
       </header>
 
@@ -264,6 +265,8 @@ export default function App() {
         {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{g}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{selectedGenre}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
 
         {page==="forum" && <Community lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>}
+        {page==="social" && account && <SocialHub account={account} lang={lang}/>}
+        {page==="social" && !account && <div className="community-empty"><p>{lang==="fa"?"برای استفاده از ارتباط کاربران ابتدا وارد حساب شو.":"Sign in to use community connections."}</p><button className="community-primary" onClick={()=>setShowAccount(true)}>{lang==="fa"?"ورود / ثبت‌نام":"Sign in / Register"}</button></div>}
         {page==="videos" && <VideoFeed lang={lang}/>}
         {page==="creations" && <CreationsGallery account={account} lang={lang} onOpenAccount={()=>setShowAccount(true)}/>}
         {page==="account" && account && <UserPanel account={account} lang={lang} onAccountChange={setAccount}/>}

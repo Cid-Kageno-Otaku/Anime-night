@@ -13,6 +13,13 @@ Anime Night is a bilingual (Persian/English) anime discovery and community appli
 - Docker-based self-hosted runtime with persistent local D1/R2-compatible storage.
 - Automatic self-hosted ZIP release for every push to the main branch.
 
+
+## Social profiles and communication
+
+Accounts can maintain a public display name, HTTPS avatar URL and short biography. The Social hub supports user discovery, following, direct one-to-one messages, persistent in-app notifications, and `@username` mentions in topics, replies and anime comments. Social records are stored in D1 and are associated with the authenticated account.
+
+Email notification preferences and a transactional `email_outbox` queue are implemented. The queue is intentionally not connected to a sending provider yet: no email domain, binding, API credential or Cloudflare Email Sending configuration is required for the current release. When email delivery is configured later, queued messages can be processed by a delivery worker.
+
 ## Cloudflare deployment
 
 The production Worker is configured by `wrangler.toml`, with D1 binding `DB`. The current D1 database is `anime-night-db`.

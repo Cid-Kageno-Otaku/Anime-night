@@ -108,13 +108,16 @@ export async function migrateLegacyCommunity(displayName, watchlist = []) {
 
 export const accountApi = {
   summary: () => apiRequest("/account/summary"),
-  updateProfile: displayName => apiRequest("/account/profile", { method: "PATCH", body: { displayName } }),
+  updateProfile: profile => apiRequest("/account/profile", { method: "PATCH", body: typeof profile === "string" ? { displayName: profile } : profile }),
+  preferences: () => apiRequest("/account/preferences"),
+  updatePreferences: preferences => apiRequest("/account/preferences", { method: "PATCH", body: preferences }),
   adminOverview: () => apiRequest("/admin/overview"),
   adminUsers: () => apiRequest("/admin/users"),
   updateUser: (id, changes) => apiRequest(`/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: changes }),
   content: kind => apiRequest("/admin/content", { query: { kind, limit: 75 } }),
   deleteContent: (kind, id) => apiRequest(`/admin/content/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: "DELETE", body: {} }),
-  audit: () => apiRequest("/admin/audit")
+  audit: () => apiRequest("/admin/audit"),
+  emailOutbox: () => apiRequest("/admin/email-outbox")
 };
 
 
@@ -163,4 +166,18 @@ export const communityApi = {
   watchlist: identity => apiRequest("/watchlist", { query: { clientId: identity.clientId } }),
   saveAnime: (identity, animeData) => apiRequest("/watchlist", { method: "POST", body: { ...identity, animeId: String(animeData.id), animeData } }),
   removeAnime: (identity, animeId) => apiRequest("/watchlist", { method: "DELETE", body: { ...identity, animeId: String(animeId) } })
+};
+
+
+export const socialApi = {
+  users: query => apiRequest("/social/users", { query: { q: query || "" } }),
+  profile: username => apiRequest(`/users/${encodeURIComponent(username)}`),
+  following: () => apiRequest("/social/following"),
+  follow: id => apiRequest(`/social/users/${encodeURIComponent(id)}/follow`, { method: "POST", body: {} }),
+  unfollow: id => apiRequest(`/social/users/${encodeURIComponent(id)}/follow`, { method: "DELETE", body: {} }),
+  notifications: () => apiRequest("/social/notifications"),
+  markRead: id => apiRequest(`/social/notifications/${encodeURIComponent(id)}`, { method: "PATCH", body: {} }),
+  markAllRead: () => apiRequest("/social/notifications/read-all", { method: "POST", body: {} }),
+  messages: userId => apiRequest("/social/messages", { query: { with: userId } }),
+  sendMessage: (recipientId, content) => apiRequest("/social/messages", { method: "POST", body: { recipientId, content } })
 };
