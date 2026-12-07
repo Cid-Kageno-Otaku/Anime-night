@@ -163,12 +163,12 @@ async function getAuthUser(request, db) {
   const token = bearerToken(request);
   if (!token || token.length > 200) return null;
   const tokenHash = await digest(token);
-  const row = await db.prepare(`SELECT u.id, u.email, u.username, u.display_name AS displayName,
+  const row = await db.prepare(`SELECT u.id, u.email, u.username, u.display_name AS displayName, u.bio, u.avatar_url AS avatarUrl,
     u.role, u.status, u.created_at AS createdAt, s.expires_at AS expiresAt
     FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(tokenHash).first();
   if (!row) return null;
   if (row.expiresAt <= now()) { await db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(tokenHash).run(); return null; }
-  return { id: row.id, clientId: row.id, email: row.email, username: row.username,
+  return { id: row.id, clientId: row.id, email: row.email, username: row.username, bio: row.bio || "", avatarUrl: row.avatarUrl || "",
     displayName: row.displayName || row.username, role: row.role || "user",
     status: row.status || "active", createdAt: row.createdAt };
 }
@@ -277,7 +277,7 @@ async function handleApi(request, env) {
   }
   if (path === "/api/auth/me" && method === "GET") {
     if (!authUser) return json({ error: "Authentication required" }, 401);
-    return json({ success: true, user: { id: authUser.id, email: authUser.email, username: authUser.username, displayName: authUser.displayName, role: authUser.role, status: authUser.status, createdAt: authUser.createdAt } });
+    return json({ success: true, user: { id: authUser.id, email: authUser.email, username: authUser.username, displayName: authUser.displayName, bio: authUser.bio || "", avatarUrl: authUser.avatarUrl || "", role: authUser.role, status: authUser.status, createdAt: authUser.createdAt } });
   }
   if (path === "/api/account/summary" && method === "GET") {
     if (!authUser) return json({ error: "Authentication required" }, 401);
@@ -288,7 +288,7 @@ async function handleApi(request, env) {
       db.prepare("SELECT COUNT(*) AS count FROM community_groups WHERE client_id = ?").bind(authUser.id).first(),
       db.prepare("SELECT COUNT(*) AS count FROM community_watchlist WHERE client_id = ?").bind(authUser.id).first()
     ]);
-    return json({ success: true, user: { id: authUser.id, username: authUser.username, displayName: authUser.displayName, email: authUser.email, role: authUser.role, status: authUser.status, createdAt: authUser.createdAt }, stats: { topics: topics.count, replies: replies.count, comments: comments.count, groups: groups.count, watchlist: watchlist.count } });
+    return json({ success: true, user: { id: authUser.id, username: authUser.username, displayName: authUser.displayName, email: authUser.email, bio: authUser.bio || "", avatarUrl: authUser.avatarUrl || "", role: authUser.role, status: authUser.status, createdAt: authUser.createdAt }, stats: { topics: topics.count, replies: replies.count, comments: comments.count, groups: groups.count, watchlist: watchlist.count } });
   }
   if (path === "/api/account/profile" && method === "PATCH") {
     if (!authUser) return json({ error: "Authentication required" }, 401);
