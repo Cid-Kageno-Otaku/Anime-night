@@ -14,3 +14,16 @@ not_found_handling = "single-page-application"
 binding = "DB"
 database_name = "anime-night-db"
 database_id = "c88c1e23-616e-488c-8207-9696fa565080"
+
+[observability]
+enabled = true
+head_sampling_rate = 1.0
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+head_sampling_rate = 1.0
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01
