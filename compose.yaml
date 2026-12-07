@@ -1,0 +1,40 @@
+services:
+  anime-night:
+    build:
+      context: .
+      args:
+        VITE_API_BASE_URL: "."
+    restart: unless-stopped
+    expose:
+      - "8787"
+    volumes:
+      - anime-night-data:/data
+      - ./migration:/migration:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      anime-night:
+        condition: service_healthy
+
+volumes:
+  anime-night-data:
+  caddy-data:
+  caddy-config:
