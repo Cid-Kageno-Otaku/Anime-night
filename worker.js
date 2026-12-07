@@ -367,8 +367,8 @@ async function handleApi(request, env) {
     if (!target) return json({ error: "User not found" }, 404);
     if (target.id === authUser.id) return json({ error: "You cannot follow yourself" }, 400);
     if (method === "POST") {
-      await db.prepare("INSERT OR IGNORE INTO user_follows (follower_id,followed_id,created_at) VALUES (?,?,?)").bind(authUser.id,target.id,now()).run();
-      await createNotification(target.id,authUser.id,"follow",`@${authUser.username} followed you`,"profile",target.id);
+      const followResult = await db.prepare("INSERT OR IGNORE INTO user_follows (follower_id,followed_id,created_at) VALUES (?,?,?)").bind(authUser.id,target.id,now()).run();
+      if (followResult.meta?.changes > 0) await createNotification(target.id,authUser.id,"follow",`@${authUser.username} followed you`,"profile",target.id);
     } else await db.prepare("DELETE FROM user_follows WHERE follower_id = ? AND followed_id = ?").bind(authUser.id,target.id).run();
     return json({ success: true, following: method === "POST" });
   }
