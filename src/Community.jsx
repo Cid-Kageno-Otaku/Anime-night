@@ -150,7 +150,7 @@ export default function Community({ lang }) {
       const created = { id: result.id, clientId: getCommunityIdentity(name).clientId, name: groupName.trim(), description: groupAbout.trim(), visibility, owner: displayName };
       setGroupName(""); setGroupAbout(""); setVisibility("public"); setShowGroup(false);
       setTab("groups"); setActiveGroup(created);
-      await loadData();
+      await loadData(result.id);
     } catch (e) { setError(errorText(e, fa)); }
     finally { setBusy(false); }
   }
