@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "selfhost": "wrangler dev --config wrangler.selfhost.toml --ip 0.0.0.0 --port 8787 --persist-to /data/.wrangler/state"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
