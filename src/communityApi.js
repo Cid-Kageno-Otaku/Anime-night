@@ -127,16 +127,18 @@ async function uploadRequest(path, formData) {
   return payload;
 }
 
+const addMediaOrigin = result => ({ ...result, items: (result.items || []).map(item => ({ ...item, mediaUrl: item.mediaUrl?.startsWith("http") ? item.mediaUrl : `${API_BASE}${item.mediaUrl || ""}` })) });
+
 export const mediaApi = {
   videoFeed: () => apiRequest("/videos/feed"),
-  creations: mine => apiRequest("/creations", { query: mine ? { mine: 1 } : undefined }),
+  creations: async mine => addMediaOrigin(await apiRequest("/creations", { query: mine ? { mine: 1 } : undefined })),
   submitCreation: ({ title, description, category, file }) => {
     const form = new FormData();
     form.append("title", title); form.append("description", description);
     form.append("category", category); form.append("file", file);
     return uploadRequest("/creations", form);
   },
-  pendingCreations: () => apiRequest("/admin/creations"),
+  pendingCreations: async () => addMediaOrigin(await apiRequest("/admin/creations")),
   reviewCreation: (id, action, reason = "") => apiRequest(`/admin/creations/${encodeURIComponent(id)}/review`, { method: "POST", body: { action, reason } }),
   videoSources: () => apiRequest("/admin/video-sources"),
   addVideoSource: (channelId, title) => apiRequest("/admin/video-sources", { method: "POST", body: { channelId, title } }),
