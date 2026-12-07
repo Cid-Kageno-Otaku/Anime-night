@@ -40,7 +40,7 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally http://localhost:5173). To use the deployed Worker while running Vite locally, set `VITE_API_BASE_URL` to the Worker origin before starting Vite.
+Open the local URL printed by Vite (normally http://localhost:5173). The frontend defaults to the current Anime Night Worker API origin. If you deploy the Worker under a different hostname, set `VITE_API_BASE_URL` to that Worker origin before building.
 
 ## Deploy to Cloudflare Workers
 
