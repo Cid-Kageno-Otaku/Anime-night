@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { X, UserRound, Mail, LockKeyhole, LogIn, UserPlus, LogOut } from "lucide-react";
-import { loginAccount, logoutAccount, migrateLegacyCommunity, registerAccount } from "./communityApi";
+import { loginAccount, logoutAccount, registerAccount } from "./communityApi";
 
 export default function AccountModal({ lang = "en", account, onClose, onAuthChange }) {
   const fa = lang === "fa";
@@ -27,12 +27,6 @@ export default function AccountModal({ lang = "en", account, onClose, onAuthChan
         ? await registerAccount({ email, username, password })
         : await loginAccount({ identifier, password });
       onAuthChange(user);
-      try {
-        const favorites = JSON.parse(localStorage.getItem("av-favorites") || "[]");
-        await migrateLegacyCommunity(user.username, favorites);
-      } catch (migrationError) {
-        console.warn("Legacy data migration will need another attempt.", migrationError);
-      }
       setNotice(fa ? "ورود به حساب با موفقیت انجام شد." : "You are signed in.");
       setTimeout(() => onClose(), 350);
     } catch (e) {
