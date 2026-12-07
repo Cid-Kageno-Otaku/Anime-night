@@ -106,6 +106,17 @@ export async function migrateLegacyCommunity(displayName, watchlist = []) {
   return result;
 }
 
+export const accountApi = {
+  summary: () => apiRequest("/account/summary"),
+  updateProfile: displayName => apiRequest("/account/profile", { method: "PATCH", body: { displayName } }),
+  adminOverview: () => apiRequest("/admin/overview"),
+  adminUsers: () => apiRequest("/admin/users"),
+  updateUser: (id, changes) => apiRequest(`/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: changes }),
+  content: kind => apiRequest("/admin/content", { query: { kind, limit: 75 } }),
+  deleteContent: (kind, id) => apiRequest(`/admin/content/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: "DELETE", body: {} }),
+  audit: () => apiRequest("/admin/audit")
+};
+
 export const communityApi = {
   health: () => apiRequest("/health"),
   topics: (identity, groupId) => apiRequest("/topics", { query: { clientId: identity.clientId, ...(groupId ? { groupId } : {}) } }),

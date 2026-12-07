@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Search, Compass, Sparkles, Newspaper, Heart, Menu, X, ChevronLeft, MessageCircle,
-  ChevronRight, Star, Play, CalendarDays, Layers, UserRound, Flame,
+  ChevronRight, Star, Play, CalendarDays, Layers, UserRound, Flame, ShieldCheck,
   Globe2, ArrowUpRight, RefreshCw, Filter, Bookmark, ExternalLink, MoonStar
 } from "lucide-react";
 import Community, { AnimeComments } from "./Community";
 import { getHomeData, searchAnime, searchCharacters, getAnimeByGenre, getAnimeDetail, getJikanNews, getTopJikan } from "./api";
 import { communityApi, getCommunityIdentity, getStoredAccount, migrateLegacyCommunity, refreshAccount } from "./communityApi";
 import AccountModal from "./AccountModal";
+import { UserPanel, AdminPanel } from "./ControlPanels";
 
 const GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"];
 const translations = {
@@ -187,7 +188,9 @@ export default function App() {
 
   const navItems = [
     ["home",t.home,Compass],["discover",t.discover,Search],["characters",t.characters,UserRound],
-    ["genres",t.genres,Layers],["news",t.news,Newspaper],["forum",t.forum,MessageCircle],["favorites",t.favorites,Heart]
+    ["genres",t.genres,Layers],["news",t.news,Newspaper],["forum",t.forum,MessageCircle],["favorites",t.favorites,Heart],
+    ...(account ? [["account", lang === "fa" ? "پنل کاربری" : "My account", UserRound]] : []),
+    ...(account && ["moderator","admin","super_admin"].includes(account.role) ? [["admin", lang === "fa" ? "پنل مدیریت" : "Admin panel", ShieldCheck]] : [])
   ];
 
   function renderGrid(items, characterMode = false) {
@@ -257,6 +260,9 @@ export default function App() {
         {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{g}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{selectedGenre}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
 
         {page==="forum" && <Community lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>}
+        {page==="account" && account && <UserPanel account={account} lang={lang} onAccountChange={setAccount}/>}
+        {page==="admin" && account && ["moderator","admin","super_admin"].includes(account.role) && <AdminPanel account={account} lang={lang}/>}
+
 
         {page==="favorites" && <section className="listing-page"><PageTitle kicker="YOUR COLLECTION" title={t.favorites} subtitle={rtl?"انیمه‌هایی که برای بعد ذخیره کرده‌ای":"Your personal watchlist, saved in this browser."}/>{favorites.length ? <div className="poster-grid">{favorites.map(item=><Poster key={item.id} item={item} lang={lang} saved onSave={()=>toggleFavorite(item)} onClick={()=>openDetail(item)}/>)}</div> : <div className="empty-state large"><Heart size={34}/><h3>{t.emptyFav}</h3><button className="primary-btn" onClick={()=>navigate("discover")}>{t.explore}</button></div>}</section>}
 

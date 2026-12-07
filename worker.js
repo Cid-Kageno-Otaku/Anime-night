@@ -57,7 +57,9 @@ const schema = [
   )`,
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE,
-    username TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL
+    username TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL,
+    display_name TEXT, role TEXT NOT NULL DEFAULT 'user', status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS auth_sessions (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
@@ -132,11 +134,14 @@ async function getAuthUser(request, db) {
   const token = bearerToken(request);
   if (!token || token.length > 200) return null;
   const tokenHash = await digest(token);
-  const row = await db.prepare(`SELECT u.id, u.email, u.username, u.created_at AS createdAt, s.expires_at AS expiresAt
+  const row = await db.prepare(`SELECT u.id, u.email, u.username, u.display_name AS displayName,
+    u.role, u.status, u.created_at AS createdAt, s.expires_at AS expiresAt
     FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(tokenHash).first();
   if (!row) return null;
   if (row.expiresAt <= now()) { await db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(tokenHash).run(); return null; }
-  return { id: row.id, clientId: row.id, email: row.email, username: row.username, displayName: row.username, createdAt: row.createdAt };
+  return { id: row.id, clientId: row.id, email: row.email, username: row.username,
+    displayName: row.displayName || row.username, role: row.role || "user",
+    status: row.status || "active", createdAt: row.createdAt };
 }
 async function createSession(user, db) {
   const token = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
@@ -165,6 +170,20 @@ async function setup(db) {
   if (!topicColumns.results.some(column => column.name === "group_id")) {
     await db.prepare("ALTER TABLE community_topics ADD COLUMN group_id TEXT").run();
   }
+  const userColumns = await db.prepare("PRAGMA table_info(users)").all();
+  if (!userColumns.results.some(column => column.name === "role")) {
+    await db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'").run();
+  }
+  if (!userColumns.results.some(column => column.name === "status")) {
+    await db.prepare("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'").run();
+  }
+  if (!userColumns.results.some(column => column.name === "display_name")) {
+    await db.prepare("ALTER TABLE users ADD COLUMN display_name TEXT").run();
+  }
+  await db.prepare(`CREATE TABLE IF NOT EXISTS admin_audit_log (
+    id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL,
+    target_type TEXT, target_id TEXT, details TEXT, created_at TEXT NOT NULL
+  )`).run();
   const watchlistColumns = await db.prepare("PRAGMA table_info(community_watchlist)").all();
   if (!watchlistColumns.results.some(column => column.name === "anime_data")) {
     await db.prepare("ALTER TABLE community_watchlist ADD COLUMN anime_data TEXT").run();
@@ -180,6 +199,9 @@ async function handleApi(request, env) {
   await setup(db);
 
   const authUser = await getAuthUser(request, db);
+  if (authUser?.status === "suspended" && path !== "/api/auth/logout") {
+    return json({ error: "This account has been suspended. Contact an administrator." }, 403);
+  }
 
   if (path === "/api/auth/register" && method === "POST") {
     const data = await bodyOf(request);
@@ -189,11 +211,11 @@ async function handleApi(request, env) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: "Enter a valid email address" }, 400);
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return json({ error: "Username must be 3–24 characters using letters, numbers, or underscore" }, 400);
     if (password.length < 10 || password.length > 128) return json({ error: "Password must be 10–128 characters" }, 400);
-    const user = { id: makeId(), email, username, createdAt: now() };
+    const user = { id: makeId(), email, username, displayName: username, role: "user", status: "active", createdAt: now() };
     const encodedPassword = await passwordHash(password);
     try {
-      await db.prepare("INSERT INTO users (id, email, username, password_hash, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(user.id, email, username, encodedPassword, user.createdAt).run();
+      await db.prepare("INSERT INTO users (id, email, username, display_name, role, status, password_hash, created_at) VALUES (?, ?, ?, ?, 'user', 'active', ?, ?)")
+        .bind(user.id, email, username, username, encodedPassword, user.createdAt).run();
     } catch (error) {
       if (/unique|constraint/i.test(String(error?.message))) return json({ error: "Email or username is already registered" }, 409);
       throw error;
@@ -207,17 +229,140 @@ async function handleApi(request, env) {
     const identifier = String(data?.identifier || "").trim();
     const password = String(data?.password || "");
     if (!identifier || !password) return json({ error: "Enter your email/username and password" }, 400);
-    const row = await db.prepare("SELECT id, email, username, password_hash AS passwordHash, created_at AS createdAt FROM users WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE").bind(identifier, identifier).first();
+    const row = await db.prepare("SELECT id, email, username, display_name AS displayName, role, status, password_hash AS passwordHash, created_at AS createdAt FROM users WHERE email = ? COLLATE NOCASE OR username = ? COLLATE NOCASE").bind(identifier, identifier).first();
     if (!row || !(await verifyPassword(password, row.passwordHash))) return json({ error: "Incorrect email/username or password" }, 401);
-    const user = { id: row.id, email: row.email, username: row.username, createdAt: row.createdAt };
+    if (row.status === "suspended") return json({ error: "This account has been suspended. Contact an administrator." }, 403);
+    const user = { id: row.id, email: row.email, username: row.username, displayName: row.displayName || row.username, role: row.role || "user", status: row.status || "active", createdAt: row.createdAt };
     await transferLegacyData(db, data.legacyClientId, user.id);
     const session = await createSession(user, db);
     return json({ success: true, token: session.token, expiresAt: session.expiresAt, user });
   }
   if (path === "/api/auth/me" && method === "GET") {
     if (!authUser) return json({ error: "Authentication required" }, 401);
-    return json({ success: true, user: { id: authUser.id, email: authUser.email, username: authUser.username, createdAt: authUser.createdAt } });
+    return json({ success: true, user: { id: authUser.id, email: authUser.email, username: authUser.username, displayName: authUser.displayName, role: authUser.role, status: authUser.status, createdAt: authUser.createdAt } });
   }
+  if (path === "/api/account/summary" && method === "GET") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const [topics, replies, comments, groups, watchlist] = await Promise.all([
+      db.prepare("SELECT COUNT(*) AS count FROM community_topics WHERE client_id = ?").bind(authUser.id).first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_replies WHERE client_id = ?").bind(authUser.id).first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_anime_comments WHERE client_id = ?").bind(authUser.id).first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_groups WHERE client_id = ?").bind(authUser.id).first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_watchlist WHERE client_id = ?").bind(authUser.id).first()
+    ]);
+    return json({ success: true, user: { id: authUser.id, username: authUser.username, displayName: authUser.displayName, email: authUser.email, role: authUser.role, status: authUser.status, createdAt: authUser.createdAt }, stats: { topics: topics.count, replies: replies.count, comments: comments.count, groups: groups.count, watchlist: watchlist.count } });
+  }
+  if (path === "/api/account/profile" && method === "PATCH") {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    const data = await bodyOf(request);
+    const displayName = String(data?.displayName || "").trim();
+    if (!validText(displayName, 40)) return json({ error: "Display name must be 1–40 characters" }, 400);
+    await db.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(displayName, authUser.id).run();
+    return json({ success: true, displayName });
+  }
+
+  const isStaff = user => ["moderator", "admin", "super_admin"].includes(user?.role);
+  const isAdmin = user => ["admin", "super_admin"].includes(user?.role);
+  const isSuperAdmin = user => user?.role === "super_admin";
+  async function audit(actor, action, targetType = null, targetId = null, details = null) {
+    await db.prepare("INSERT INTO admin_audit_log (id, actor_id, action, target_type, target_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(makeId(), actor.id, action, targetType, targetId, details ? JSON.stringify(details) : null, now()).run();
+  }
+
+  if (path.startsWith("/api/admin/")) {
+    if (!authUser) return json({ error: "Authentication required" }, 401);
+    if (!isStaff(authUser)) return json({ error: "Administrator access required" }, 403);
+  }
+
+  if (path === "/api/admin/overview" && method === "GET") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    const [users, activeUsers, topics, replies, comments, groups] = await Promise.all([
+      db.prepare("SELECT COUNT(*) AS count FROM users").first(),
+      db.prepare("SELECT COUNT(*) AS count FROM users WHERE status = 'active'").first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_topics").first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_replies").first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_anime_comments").first(),
+      db.prepare("SELECT COUNT(*) AS count FROM community_groups").first()
+    ]);
+    return json({ success: true, stats: { users: users.count, activeUsers: activeUsers.count, topics: topics.count, replies: replies.count, comments: comments.count, groups: groups.count } });
+  }
+
+  if (path === "/api/admin/users" && method === "GET") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    const result = await db.prepare("SELECT id, username, email, role, status, created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 200").all();
+    return json({ success: true, users: result.results });
+  }
+
+  const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+  if (adminUserMatch && method === "PATCH") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    const targetId = adminUserMatch[1];
+    const data = await bodyOf(request);
+    const target = await db.prepare("SELECT id, role, status FROM users WHERE id = ?").bind(targetId).first();
+    if (!target) return json({ error: "User not found" }, 404);
+    const updates = [];
+    const params = [];
+    if (data?.status !== undefined) {
+      if (!["active", "suspended"].includes(data.status)) return json({ error: "Invalid account status" }, 400);
+      if (target.role === "super_admin" && !isSuperAdmin(authUser)) return json({ error: "Only the Super Admin can change this account" }, 403);
+      updates.push("status = ?"); params.push(data.status);
+    }
+    if (data?.role !== undefined) {
+      if (!isSuperAdmin(authUser)) return json({ error: "Only the Super Admin can change roles" }, 403);
+      if (!["user", "moderator", "admin", "super_admin"].includes(data.role)) return json({ error: "Invalid role" }, 400);
+      if (target.role === "super_admin" && target.id !== authUser.id) return json({ error: "Another Super Admin cannot be changed here" }, 403);
+      if (target.id === authUser.id && data.role !== "super_admin") return json({ error: "You cannot remove your own Super Admin role" }, 403);
+      updates.push("role = ?"); params.push(data.role);
+    }
+    if (!updates.length) return json({ error: "No changes supplied" }, 400);
+    params.push(targetId);
+    await db.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...params).run();
+    await audit(authUser, "user_updated", "user", targetId, { role: data.role, status: data.status });
+    return json({ success: true });
+  }
+
+  if (path === "/api/admin/content" && method === "GET") {
+    const kind = url.searchParams.get("kind") || "topics";
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 50, 1), 100);
+    let result;
+    if (kind === "topics") result = await db.prepare("SELECT id, title AS label, author, created_at AS createdAt FROM community_topics ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    else if (kind === "replies") result = await db.prepare("SELECT id, content AS label, author, created_at AS createdAt FROM community_replies ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    else if (kind === "comments") result = await db.prepare("SELECT id, content AS label, author, created_at AS createdAt FROM community_anime_comments ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    else if (kind === "groups") result = await db.prepare("SELECT id, name AS label, owner AS author, created_at AS createdAt FROM community_groups ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    else return json({ error: "Unknown content type" }, 400);
+    return json({ success: true, kind, items: result.results });
+  }
+
+  const adminContentMatch = path.match(/^\/api\/admin\/content\/(topics|replies|comments|groups)\/([^/]+)$/);
+  if (adminContentMatch && method === "DELETE") {
+    if (!isStaff(authUser)) return json({ error: "Moderator access required" }, 403);
+    const [, kind, id] = adminContentMatch;
+    if (kind === "topics") {
+      await db.prepare("DELETE FROM community_replies WHERE topic_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM community_topic_likes WHERE topic_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM community_topics WHERE id = ?").bind(id).run();
+    } else if (kind === "replies") await db.prepare("DELETE FROM community_replies WHERE id = ?").bind(id).run();
+    else if (kind === "comments") await db.prepare("DELETE FROM community_anime_comments WHERE id = ?").bind(id).run();
+    else {
+      const topics = await db.prepare("SELECT id FROM community_topics WHERE group_id = ?").bind(id).all();
+      for (const topic of topics.results) {
+        await db.prepare("DELETE FROM community_replies WHERE topic_id = ?").bind(topic.id).run();
+        await db.prepare("DELETE FROM community_topic_likes WHERE topic_id = ?").bind(topic.id).run();
+      }
+      await db.prepare("DELETE FROM community_topics WHERE group_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM community_group_members WHERE group_id = ?").bind(id).run();
+      await db.prepare("DELETE FROM community_groups WHERE id = ?").bind(id).run();
+    }
+    await audit(authUser, "content_deleted", kind, id);
+    return json({ success: true });
+  }
+
+  if (path === "/api/admin/audit" && method === "GET") {
+    if (!isSuperAdmin(authUser)) return json({ error: "Super Admin role required" }, 403);
+    const result = await db.prepare("SELECT l.id, u.username AS actor, l.action, l.target_type AS targetType, l.target_id AS targetId, l.details, l.created_at AS createdAt FROM admin_audit_log l LEFT JOIN users u ON u.id = l.actor_id ORDER BY l.created_at DESC LIMIT 100").all();
+    return json({ success: true, entries: result.results });
+  }
+
   if (path === "/api/auth/logout" && method === "POST") {
     if (!authUser) return json({ error: "Authentication required" }, 401);
     await db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(await digest(bearerToken(request))).run();
