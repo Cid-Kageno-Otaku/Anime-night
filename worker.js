@@ -382,7 +382,7 @@ async function handleApi(request, env) {
         const response = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(source.channelId)}`, { headers: { "Accept": "application/atom+xml, application/xml, text/xml" } });
         if (!response.ok) return [];
         const xml = await response.text();
-        const entries = [...xml.matchAll(/<entry>([\\s\\S]*?)<\\/entry>/g)].map(match => match[1]);
+        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match => match[1]);
         const readTag = (entry, tag) => {
           const match = entry.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
           return match ? match[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
@@ -444,7 +444,7 @@ async function handleApi(request, env) {
     return json({ success: true, items: result.results.map(item => ({ ...item, mediaUrl: `/media/${encodeURIComponent(item.mediaKey)}` })) });
   }
 
-  const reviewMatch = path.match(/^\\/api\\/admin\\/creations\\/([^/]+)\\/review$/);
+  const reviewMatch = path.match(/^\/api\/admin\/creations\/([^/]+)\/review$/);
   if (reviewMatch && method === "POST") {
     if (authUser?.role !== "super_admin") return json({ error: "Super Admin access required" }, 403);
     const data = await bodyOf(request);
@@ -460,7 +460,7 @@ async function handleApi(request, env) {
     return json({ success: true, status });
   }
 
-  const deleteCreationMatch = path.match(/^\\/api\\/admin\\/creations\\/([^/]+)$/);
+  const deleteCreationMatch = path.match(/^\/api\/admin\/creations\/([^/]+)$/);
   if (deleteCreationMatch && method === "DELETE") {
     if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
     const item = await db.prepare("SELECT id, media_key AS mediaKey FROM community_creations WHERE id = ?").bind(deleteCreationMatch[1]).first();
@@ -489,7 +489,7 @@ async function handleApi(request, env) {
     await audit(authUser, "youtube_source_added", "youtube_channel", channelId, { title });
     return json({ success: true });
   }
-  const sourceMatch = path.match(/^\\/api\\/admin\\/video-sources\\/([^/]+)$/);
+  const sourceMatch = path.match(/^\/api\/admin\/video-sources\/([^/]+)$/);
   if (sourceMatch && method === "DELETE") {
     if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
     await db.prepare("DELETE FROM youtube_video_sources WHERE id = ?").bind(sourceMatch[1]).run();
