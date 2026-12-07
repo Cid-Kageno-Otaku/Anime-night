@@ -432,7 +432,7 @@ async function handleApi(request, env) {
     const signature = new Uint8Array(await file.slice(0, 16).arrayBuffer());
     const ascii = (start, end) => String.fromCharCode(...signature.slice(start, end));
     const validSignature = file.type === "image/jpeg" ? signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff
-      : file.type === "image/png" ? ascii(0, 8) === "\x89PNG\r\n\x1a\n"
+      : file.type === "image/png" ? signature[0] === 0x89 && signature[1] === 0x50 && signature[2] === 0x4e && signature[3] === 0x47 && signature[4] === 0x0d && signature[5] === 0x0a && signature[6] === 0x1a && signature[7] === 0x0a
       : file.type === "image/gif" ? ["GIF87a", "GIF89a"].includes(ascii(0, 6))
       : file.type === "image/webp" ? ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP"
       : file.type === "video/webm" ? signature[0] === 0x1a && signature[1] === 0x45 && signature[2] === 0xdf && signature[3] === 0xa3
