@@ -54,7 +54,7 @@ const schema = [
     anime_data TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (client_id, anime_id)
-  )`
+  )`,
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE,
     username TEXT NOT NULL COLLATE NOCASE UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL
@@ -180,7 +180,7 @@ async function handleApi(request, env) {
     const email = String(data?.email || "").trim().toLowerCase();
     const username = String(data?.username || "").trim();
     const password = String(data?.password || "");
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) return json({ error: "Enter a valid email address" }, 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return json({ error: "Enter a valid email address" }, 400);
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return json({ error: "Username must be 3–24 characters using letters, numbers, or underscore" }, 400);
     if (password.length < 10 || password.length > 128) return json({ error: "Password must be 10–128 characters" }, 400);
     const user = { id: makeId(), email, username, createdAt: now() };
