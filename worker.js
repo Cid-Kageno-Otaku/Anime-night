@@ -586,11 +586,8 @@ export default {
       try {
         return await handleApi(request, env);
       } catch (error) {
-        return json({
-          success: false,
-          error: "Server error",
-          details: error.message
-        }, 500);
+        console.error("Anime Night API error:", error);
+        return json({ success: false, error: "Server error" }, 500);
       }
     }
 
