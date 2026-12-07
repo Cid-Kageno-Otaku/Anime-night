@@ -16,17 +16,17 @@ const labels = {
 
 export function UserPanel({ account, lang = "en", onAccountChange }) {
   const fa = lang === "fa", t = labels[fa ? "fa" : "en"];
-  const [data, setData] = useState(null), [displayName, setDisplayName] = useState(account?.displayName || account?.username || "");
+  const [data, setData] = useState(null), [displayName, setDisplayName] = useState(account?.displayName || account?.username || ""), [bio,setBio] = useState(""), [avatarUrl,setAvatarUrl] = useState(""), [emailNotifications,setEmailNotifications] = useState(true);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(""), [error, setError] = useState("");
   async function load() {
     setBusy(true); setError("");
-    try { const result = await accountApi.summary(); setData(result); setDisplayName(result.user.displayName || result.user.username); onAccountChange?.(result.user); }
+    try { const [result,prefs] = await Promise.all([accountApi.summary(),accountApi.preferences()]); setData(result); setDisplayName(result.user.displayName || result.user.username); setBio(result.user.bio || ""); setAvatarUrl(result.user.avatarUrl || ""); setEmailNotifications(Boolean(prefs.preferences?.emailNotifications)); onAccountChange?.(result.user); }
     catch (e) { setError(e.message || t.error); } finally { setBusy(false); }
   }
   useEffect(() => { load(); }, []);
   async function save() {
     setBusy(true); setError(""); setNotice("");
-    try { await accountApi.updateProfile(displayName); setNotice(t.saved); await load(); }
+    try { await accountApi.updateProfile({displayName,bio,avatarUrl}); setNotice(t.saved); await load(); }
     catch (e) { setError(e.message || t.error); } finally { setBusy(false); }
   }
   const statItems = data ? [[MessageSquare,t.topics,data.stats.topics],[MessagesSquare,t.replies,data.stats.replies],[MessageSquare,t.comments,data.stats.comments],[UsersRound,t.groups,data.stats.groups],[Bookmark,t.watchlist,data.stats.watchlist]] : [];
@@ -34,7 +34,7 @@ export function UserPanel({ account, lang = "en", onAccountChange }) {
     <div className="control-heading"><div><span className="control-kicker">ANIME NIGHT · ACCOUNT</span><h1>{t.account}</h1><p>{t.welcome}</p></div><button className="community-secondary" onClick={load} disabled={busy}><RefreshCw size={15}/>{t.refresh}</button></div>
     {busy && !data ? <div className="community-empty">{t.loading}</div> : data && <>
       <div className="control-profile"><div className="control-avatar">{(data.user.displayName || data.user.username).slice(0,1).toUpperCase()}</div><div className="control-profile-main"><h2>{data.user.displayName || data.user.username}</h2><p>@{data.user.username} · {data.user.email}</p><div className="control-tags"><span><Shield size={13}/>{roleNames[data.user.role]?.[fa?"fa":"en"] || data.user.role}</span><span className={data.user.status === "active" ? "is-active" : "is-suspended"}>{data.user.status === "active" ? t.active : t.suspended}</span></div></div></div>
-      <div className="control-card"><h3>{t.display}</h3><div className="control-edit"><input value={displayName} maxLength={40} onChange={e=>setDisplayName(e.target.value)}/><button className="community-primary" onClick={save} disabled={busy || !displayName.trim()}><Save size={15}/>{t.save}</button></div><p className="control-muted">{t.joined}: {new Date(data.user.createdAt).toLocaleDateString(fa ? "fa-IR" : "en-US")}</p></div>
+      <div className="control-card"><h3>{t.display}</h3><div className="control-edit"><input value={displayName} maxLength={40} onChange={e=>setDisplayName(e.target.value)} placeholder={fa?"نام نمایشی":"Display name"}/></div><label className="profile-field">{fa?"نشانی تصویر پروفایل (HTTPS)":"Profile image URL (HTTPS)"}<input value={avatarUrl} maxLength={500} onChange={e=>setAvatarUrl(e.target.value)} placeholder="https://..."/></label><label className="profile-field">{fa?"درباره من":"About me"}<textarea value={bio} maxLength={280} onChange={e=>setBio(e.target.value)} placeholder={fa?"حداکثر ۲۸۰ نویسه":"Up to 280 characters"}/></label><button className="community-primary" onClick={save} disabled={busy || !displayName.trim()}><Save size={15}/>{t.save}</button><p className="control-muted">{t.joined}: {new Date(data.user.createdAt).toLocaleDateString(fa ? "fa-IR" : "en-US")}</p></div><div className="control-card"><h3>{fa?"تنظیمات اعلان ایمیلی":"Email notification preferences"}</h3><label className="profile-toggle"><input type="checkbox" checked={emailNotifications} onChange={async e=>{const value=e.target.checked;setEmailNotifications(value);try{await accountApi.updatePreferences({emailNotifications:value});}catch(err){setEmailNotifications(!value);setError(err.message);}}}/>{fa?"ثبت اعلان‌ها برای ارسال ایمیل در آینده":"Queue email notifications when email delivery is enabled"}</label><p className="control-muted">{fa?"ارسال واقعی ایمیل هنوز فعال نیست؛ این تنظیم برای راه‌اندازی آینده ذخیره می‌شود.":"Actual email delivery is not enabled yet; this preference is stored for future activation."}</p></div>
       <h3 className="control-section-title">{t.stats}</h3><div className="control-stat-grid">{statItems.map(([Icon,label,value])=><div className="control-stat" key={label}><Icon size={18}/><span>{label}</span><strong>{value}</strong></div>)}</div>
     </>}
     {notice && <p className="control-success">{notice}</p>}{error && <p className="account-error">{error}</p>}
