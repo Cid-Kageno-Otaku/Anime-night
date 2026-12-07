@@ -1,0 +1,18 @@
+# Local/self-hosted runtime. Do not use this config to deploy to Cloudflare.
+name = "anime-night-selfhost"
+main = "worker.js"
+compatibility_date = "2026-12-06"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "anime-night-db"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "anime-night-media"
