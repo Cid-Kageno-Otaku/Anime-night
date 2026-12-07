@@ -382,7 +382,7 @@ async function handleApi(request, env) {
         const response = await fetch("https://www.youtube.com/feeds/videos.xml?channel_id=" + encodeURIComponent(source.channelId), { headers: { "Accept": "application/atom+xml, application/xml, text/xml" } });
         if (!response.ok) return [];
         const xml = await response.text();
-        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].slice(0, 8).map(match => match[1]);
+        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].slice(0, 3).map(match => match[1]);
         const readTag = (entry, tag) => {
           const match = entry.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">"));
           return match ? match[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
