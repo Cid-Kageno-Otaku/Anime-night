@@ -116,7 +116,12 @@ async function passwordHash(password, saltValue) {
 async function verifyPassword(password, stored) {
   const [scheme, iterations, salt, expected] = String(stored || "").split("$");
   if (scheme !== "pbkdf2" || Number(iterations) !== PASSWORD_ITERATIONS || !salt || !expected) return false;
-  return (await passwordHash(password, salt)).split("$")[3] === expected;
+  try {
+    const actualHash = (await passwordHash(password, salt)).split("$")[3];
+    return crypto.subtle.timingSafeEqual(fromBase64Url(actualHash), fromBase64Url(expected));
+  } catch {
+    return false;
+  }
 }
 function bearerToken(request) {
   const value = request.headers.get("Authorization") || "";
