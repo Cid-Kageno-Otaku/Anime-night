@@ -423,7 +423,7 @@ async function handleApi(request, env) {
   }
 
   if (path === "/api/admin/email-outbox" && method === "GET") {
-    if (!authUser || !isSuperAdmin(authUser)) return json({ error: "Super Admin access required" },403);
+    if (!authUser || authUser.role !== "super_admin") return json({ error: "Super Admin access required" },403);
     const rows=await db.prepare("SELECT id,to_email AS toEmail,subject,status,created_at AS createdAt FROM email_outbox ORDER BY created_at DESC LIMIT 100").all();
     return json({ success:true,items:rows.results,deliveryEnabled:false });
   }
@@ -942,6 +942,7 @@ async function handleApi(request, env) {
       id, topicId, user.clientId,
       user.displayName, data.content.trim(), now()
     ).run();
+    if (authUser) await notifyMentions(data.content, authUser, "topic", topicId);
 
     return json({ success: true, id }, 201);
   }
