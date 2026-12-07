@@ -65,12 +65,23 @@ const schema = [
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
     expires_at TEXT NOT NULL, created_at TEXT NOT NULL,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+  )`,
+  `CREATE TABLE IF NOT EXISTS community_creations (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '',
+    category TEXT NOT NULL, media_key TEXT NOT NULL UNIQUE, media_type TEXT NOT NULL,
+    original_filename TEXT NOT NULL, file_size INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', rejection_reason TEXT,
+    created_at TEXT NOT NULL, reviewed_at TEXT, reviewed_by TEXT, published_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS youtube_video_sources (
+    id TEXT PRIMARY KEY, channel_id TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+    created_by TEXT NOT NULL, created_at TEXT NOT NULL
   )`
 ];
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Max-Age": "86400"
 };
@@ -361,6 +372,130 @@ async function handleApi(request, env) {
     if (!isSuperAdmin(authUser)) return json({ error: "Super Admin role required" }, 403);
     const result = await db.prepare("SELECT l.id, u.username AS actor, l.action, l.target_type AS targetType, l.target_id AS targetId, l.details, l.created_at AS createdAt FROM admin_audit_log l LEFT JOIN users u ON u.id = l.actor_id ORDER BY l.created_at DESC LIMIT 100").all();
     return json({ success: true, entries: result.results });
+  }
+
+  // Public YouTube feed: channel uploads are read from YouTube's public RSS feeds.
+  if (path === "/api/videos/feed" && method === "GET") {
+    const sourceRows = await db.prepare("SELECT id, channel_id AS channelId, title FROM youtube_video_sources ORDER BY created_at DESC LIMIT 12").all();
+    const batches = await Promise.all(sourceRows.results.map(async source => {
+      try {
+        const response = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(source.channelId)}`, { headers: { "Accept": "application/atom+xml, application/xml, text/xml" } });
+        if (!response.ok) return [];
+        const xml = await response.text();
+        const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match => match[1]);
+        const readTag = (entry, tag) => {
+          const match = entry.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
+          return match ? match[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").trim() : "";
+        };
+        return entries.map(entry => {
+          const videoId = readTag(entry, "yt:videoId");
+          if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+          return { id: videoId, title: readTag(entry, "title"), channel: source.title,
+            channelId: source.channelId, publishedAt: readTag(entry, "published"),
+            thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+            watchUrl: `https://www.youtube.com/watch?v=${videoId}` };
+        }).filter(Boolean);
+      } catch { return []; }
+    }));
+    const videos = batches.flat().sort((a,b) => new Date(b.publishedAt) - new Date(a.publishedAt)).slice(0, 60);
+    return json({ success: true, videos, sourceCount: sourceRows.results.length });
+  }
+
+  if (path === "/api/creations" && method === "GET") {
+    const mine = url.searchParams.get("mine") === "1";
+    if (mine && !authUser) return json({ error: "Authentication required" }, 401);
+    const result = mine
+      ? await db.prepare("SELECT id, user_id AS userId, title, description, category, media_key AS mediaKey, media_type AS mediaType, original_filename AS filename, file_size AS fileSize, status, rejection_reason AS rejectionReason, created_at AS createdAt, published_at AS publishedAt FROM community_creations WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").bind(authUser.id).all()
+      : await db.prepare("SELECT c.id, c.user_id AS userId, c.title, c.description, c.category, c.media_key AS mediaKey, c.media_type AS mediaType, c.original_filename AS filename, c.file_size AS fileSize, c.created_at AS createdAt, c.published_at AS publishedAt, u.username AS author FROM community_creations c JOIN users u ON u.id = c.user_id WHERE c.status = 'approved' ORDER BY c.published_at DESC LIMIT 100").all();
+    return json({ success: true, items: result.results.map(item => ({ ...item, mediaUrl: `/media/${encodeURIComponent(item.mediaKey)}` })) });
+  }
+
+  if (path === "/api/creations" && method === "POST") {
+    if (!authUser) return json({ error: "Please sign in before submitting an artwork" }, 401);
+    if (!env.MEDIA) return json({ error: "Media storage is not configured yet. The site administrator must enable R2 storage." }, 503);
+    const contentLength = Number(request.headers.get("Content-Length") || 0);
+    if (contentLength > 50 * 1024 * 1024) return json({ error: "Maximum upload size is 50 MB" }, 413);
+    const form = await request.formData();
+    const file = form.get("file");
+    const title = String(form.get("title") || "").trim();
+    const description = String(form.get("description") || "").trim();
+    const category = String(form.get("category") || "other");
+    const allowedCategories = ["edit", "fanart", "drawing", "video", "other"];
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm", "video/quicktime"];
+    if (!file || typeof file.arrayBuffer !== "function" || !file.size) return json({ error: "Choose an image or video file" }, 400);
+    if (file.size > 50 * 1024 * 1024) return json({ error: "Maximum upload size is 50 MB" }, 413);
+    if (!allowedTypes.includes(file.type)) return json({ error: "Supported formats: JPG, PNG, WebP, GIF, MP4, WebM and MOV" }, 415);
+    if (!validText(title, 90) || description.length > 500 || !allowedCategories.includes(category)) return json({ error: "Check the title, description and category" }, 400);
+    const extension = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif", "video/mp4":"mp4", "video/webm":"webm", "video/quicktime":"mov" })[file.type];
+    const id = makeId();
+    const mediaKey = `creations/${id}.${extension}`;
+    await env.MEDIA.put(mediaKey, file.stream(), { httpMetadata: { contentType: file.type, cacheControl: "private, max-age=0" } });
+    try {
+      await db.prepare("INSERT INTO community_creations (id, user_id, title, description, category, media_key, media_type, original_filename, file_size, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
+        .bind(id, authUser.id, title, description, category, mediaKey, file.type, String(file.name || `upload.${extension}`).slice(0, 180), file.size, now()).run();
+    } catch (error) { await env.MEDIA.delete(mediaKey); throw error; }
+    return json({ success: true, id, status: "pending", message: "Your submission is waiting for Super Admin approval." }, 201);
+  }
+
+  if (path === "/api/admin/creations" && method === "GET") {
+    if (authUser?.role !== "super_admin") return json({ error: "Super Admin access required" }, 403);
+    const result = await db.prepare("SELECT c.id, c.user_id AS userId, c.title, c.description, c.category, c.media_key AS mediaKey, c.media_type AS mediaType, c.original_filename AS filename, c.file_size AS fileSize, c.status, c.created_at AS createdAt, u.username AS author FROM community_creations c JOIN users u ON u.id = c.user_id WHERE c.status = 'pending' ORDER BY c.created_at ASC LIMIT 100").all();
+    return json({ success: true, items: result.results.map(item => ({ ...item, mediaUrl: `/media/${encodeURIComponent(item.mediaKey)}` })) });
+  }
+
+  const reviewMatch = path.match(/^\/api\/admin\/creations\/([^/]+)\/review$/);
+  if (reviewMatch && method === "POST") {
+    if (authUser?.role !== "super_admin") return json({ error: "Super Admin access required" }, 403);
+    const data = await bodyOf(request);
+    if (!["approve", "reject"].includes(data?.action)) return json({ error: "Choose approve or reject" }, 400);
+    const item = await db.prepare("SELECT id, media_key AS mediaKey, status FROM community_creations WHERE id = ?").bind(reviewMatch[1]).first();
+    if (!item) return json({ error: "Submission not found" }, 404);
+    if (item.status !== "pending") return json({ error: "This submission has already been reviewed" }, 409);
+    const status = data.action === "approve" ? "approved" : "rejected";
+    await db.prepare("UPDATE community_creations SET status = ?, rejection_reason = ?, reviewed_at = ?, reviewed_by = ?, published_at = ? WHERE id = ? AND status = 'pending'")
+      .bind(status, status === "rejected" ? String(data.reason || "Not approved").slice(0, 300) : null, now(), authUser.id, status === "approved" ? now() : null, item.id).run();
+    if (status === "rejected" && env.MEDIA) await env.MEDIA.delete(item.mediaKey);
+    await audit(authUser, `creation_${status}`, "creation", item.id);
+    return json({ success: true, status });
+  }
+
+  const deleteCreationMatch = path.match(/^\/api\/admin\/creations\/([^/]+)$/);
+  if (deleteCreationMatch && method === "DELETE") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    const item = await db.prepare("SELECT id, media_key AS mediaKey FROM community_creations WHERE id = ?").bind(deleteCreationMatch[1]).first();
+    if (!item) return json({ error: "Submission not found" }, 404);
+    await db.prepare("DELETE FROM community_creations WHERE id = ?").bind(item.id).run();
+    if (env.MEDIA) await env.MEDIA.delete(item.mediaKey);
+    await audit(authUser, "creation_deleted", "creation", item.id);
+    return json({ success: true });
+  }
+
+  if (path === "/api/admin/video-sources" && method === "GET") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    const result = await db.prepare("SELECT id, channel_id AS channelId, title, created_at AS createdAt FROM youtube_video_sources ORDER BY created_at DESC").all();
+    return json({ success: true, sources: result.results });
+  }
+  if (path === "/api/admin/video-sources" && method === "POST") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    const data = await bodyOf(request);
+    const rawChannelId = String(data?.channelId || "").trim();
+    const channelId = rawChannelId.match(/UC[A-Za-z0-9_-]{20,30}/)?.[0] || rawChannelId;
+    const title = String(data?.title || "").trim();
+    if (!/^UC[A-Za-z0-9_-]{20,30}$/.test(channelId) || !validText(title, 80)) return json({ error: "Enter a valid YouTube channel ID (UC…) or /channel/ URL and channel title" }, 400);
+    try {
+      await db.prepare("INSERT INTO youtube_video_sources (id, channel_id, title, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(makeId(), channelId, title, authUser.id, now()).run();
+    } catch (error) { if (/unique|constraint/i.test(String(error?.message))) return json({ error: "This channel is already in the feed" }, 409); throw error; }
+    await audit(authUser, "youtube_source_added", "youtube_channel", channelId, { title });
+    return json({ success: true });
+  }
+  const sourceMatch = path.match(/^\/api\/admin\/video-sources\/([^/]+)$/);
+  if (sourceMatch && method === "DELETE") {
+    if (!isAdmin(authUser)) return json({ error: "Admin role required" }, 403);
+    await db.prepare("DELETE FROM youtube_video_sources WHERE id = ?").bind(sourceMatch[1]).run();
+    await audit(authUser, "youtube_source_deleted", "youtube_channel", sourceMatch[1]);
+    return json({ success: true });
   }
 
   if (path === "/api/auth/logout" && method === "POST") {
@@ -850,6 +985,31 @@ async function handleApi(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname.startsWith("/media/")) {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
+      try {
+        if (!env.DB || !env.MEDIA) return new Response("Media storage unavailable", { status: 503 });
+        await setup(env.DB);
+        const key = decodeURIComponent(url.pathname.slice("/media/".length));
+        if (!key.startsWith("creations/") || key.includes("..")) return new Response("Not found", { status: 404 });
+        const item = await env.DB.prepare("SELECT user_id AS userId, status FROM community_creations WHERE media_key = ?").bind(key).first();
+        const viewer = await getAuthUser(request, env.DB);
+        if (!item || (item.status !== "approved" && item.userId !== viewer?.id && viewer?.role !== "super_admin")) return new Response("Not found", { status: 404 });
+        const object = await env.MEDIA.get(key);
+        if (!object) return new Response("Not found", { status: 404 });
+        const headers = new Headers(corsHeaders);
+        object.writeHttpMetadata(headers);
+        headers.set("Access-Control-Allow-Origin", "*");
+        headers.set("ETag", object.httpEtag);
+        headers.set("Cache-Control", item.status === "approved" ? "public, max-age=3600" : "private, no-store");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new Response(object.body, { headers });
+      } catch (error) {
+        console.error("Anime Night media error:", error);
+        return new Response("Media error", { status: 500 });
+      }
+    }
 
     if (url.pathname.startsWith("/api/")) {
       if (request.method === "OPTIONS") {

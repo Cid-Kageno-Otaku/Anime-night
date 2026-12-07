@@ -1,0 +1,38 @@
+name: Build self-hosted package
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build frontend for same-origin self-hosting
+        env:
+          VITE_API_BASE_URL: "."
+        run: |
+          npm install
+          node --check worker.js
+          npm run build
+      - name: Create deployment package
+        run: |
+          mkdir -p release
+          zip -r "release/anime-night-self-hosted-${GITHUB_RUN_NUMBER}.zip" . \
+            -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="selfhost-v${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "release/anime-night-self-hosted-${GITHUB_RUN_NUMBER}.zip" \
+            --title "Anime Night self-hosted package ${GITHUB_RUN_NUMBER}" \
+            --notes "Automated self-hosted deployment bundle for commit ${GITHUB_SHA}. See SELF_HOSTING.md inside the package for installation and migration."

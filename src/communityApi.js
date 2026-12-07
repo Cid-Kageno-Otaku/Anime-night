@@ -117,6 +117,34 @@ export const accountApi = {
   audit: () => apiRequest("/admin/audit")
 };
 
+
+async function uploadRequest(path, formData) {
+  const token = getAuthToken();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const response = await fetch(`${API_BASE}/api${path}`, { method: "POST", headers, body: formData });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Upload failed (${response.status})`);
+  return payload;
+}
+
+const addMediaOrigin = result => ({ ...result, items: (result.items || []).map(item => ({ ...item, mediaUrl: item.mediaUrl?.startsWith("http") ? item.mediaUrl : `${API_BASE}${item.mediaUrl || ""}` })) });
+
+export const mediaApi = {
+  videoFeed: () => apiRequest("/videos/feed"),
+  creations: async mine => addMediaOrigin(await apiRequest("/creations", { query: mine ? { mine: 1 } : undefined })),
+  submitCreation: ({ title, description, category, file }) => {
+    const form = new FormData();
+    form.append("title", title); form.append("description", description);
+    form.append("category", category); form.append("file", file);
+    return uploadRequest("/creations", form);
+  },
+  pendingCreations: async () => addMediaOrigin(await apiRequest("/admin/creations")),
+  reviewCreation: (id, action, reason = "") => apiRequest(`/admin/creations/${encodeURIComponent(id)}/review`, { method: "POST", body: { action, reason } }),
+  videoSources: () => apiRequest("/admin/video-sources"),
+  addVideoSource: (channelId, title) => apiRequest("/admin/video-sources", { method: "POST", body: { channelId, title } }),
+  deleteVideoSource: id => apiRequest(`/admin/video-sources/${encodeURIComponent(id)}`, { method: "DELETE", body: {} })
+};
+
 export const communityApi = {
   health: () => apiRequest("/health"),
   topics: (identity, groupId) => apiRequest("/topics", { query: { clientId: identity.clientId, ...(groupId ? { groupId } : {}) } }),

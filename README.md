@@ -1,68 +1,64 @@
 # Anime Night
 
-Anime Night is a bilingual (Persian/English), dark-themed anime discovery and community frontend deployed on Cloudflare Workers.
+Anime Night is a bilingual (Persian/English) anime discovery and community application. The same Worker API and React frontend can run on Cloudflare or on a self-managed Linux server.
 
-## Current features
+## Features
 
-- Anime discovery, search, characters, genres, and anime news (AniList and Jikan public APIs)
-- Shared favorites/watchlist stored in Cloudflare D1
-- Shared free-discussion topics, replies, and likes
-- Public and owner-only private group shells with group topics
-- Shared anime detail comments
-- Responsive dark interface and Persian RTL support
-- Anime Night branding with a moon symbol between the two words
+- Anime discovery, search, characters, genres and anime news (AniList and Jikan).
+- Authenticated accounts, roles, user dashboards and server-enforced administration.
+- Shared watchlists, discussion topics, replies, likes, groups and anime comments.
+- YouTube video feed populated from configurable public channel RSS feeds.
+- Community creations: fan art, drawings, edits and videos. Every submission remains private until the Super Admin approves it.
+- Super Admin moderation queue and audit logging.
+- Docker-based self-hosted runtime with persistent local D1/R2-compatible storage.
+- Automatic self-hosted ZIP release for every push to the main branch.
 
-## Data storage and identity
+## Cloudflare deployment
 
-Community topics, replies, likes, groups, anime comments, and favorites are stored in the Cloudflare D1 database through the Worker API. The frontend imports existing browser-local community data and favorites once after the API becomes available. The old localStorage values are left in place as a recovery copy.
+The production Worker is configured by `wrangler.toml`, with D1 binding `DB`. The current D1 database is `anime-night-db`.
 
-The current identity is a browser-generated client ID plus a display name. It persists in the same browser profile, but it is **not an authenticated account** and can be copied or spoofed. Consequently, owner-only actions and private group visibility are best-effort, not a security boundary. Do not store sensitive information in private groups. Add real authentication and server-verified authorization before treating private groups as secure.
+### R2 requirement for uploads
 
-## Cloudflare configuration
+Creator uploads require an R2 bucket binding named `MEDIA`. The Cloudflare account must first have R2 enabled. Then create the bucket `anime-night-media` and add this binding to `wrangler.toml`:
 
-The project uses the Worker in `worker.js` and the D1 binding in `wrangler.toml`.
+```toml
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "anime-night-media"
+```
 
-Verify in Cloudflare that:
+Deploy the Worker after adding the binding. Until R2 is enabled and bound, the upload API returns a clear storage-not-configured response; the rest of the site and YouTube feed can still run.
 
-1. The Worker is named `anime-night`.
-2. Its D1 binding is named `DB`.
-3. The binding points to the database named `anime-night-db` and the database ID configured in `wrangler.toml`.
-4. The Worker is deployed with the current `worker.js` and static assets.
+## Configure the YouTube feed
 
-The Worker creates its tables on first API use and adds the `group_id` and `anime_data` columns to older databases when needed.
+A Super Admin can add public YouTube channel IDs from the Admin Panel. Use a channel ID beginning with `UC` (or paste a `/channel/UC…` URL). The feed reads the channel's public YouTube RSS feed and embeds videos with YouTube's privacy-enhanced player. It does not download or rehost YouTube videos. The RSS feed includes channel uploads, which may include both Shorts and regular videos.
 
-## Run locally
+## Creator upload moderation
 
-Requires Node.js 20.19+ or 22.12+.
+Signed-in users can submit supported images and videos (maximum 50 MB). Submissions are stored privately and marked `pending`. Only the Super Admin can approve or reject them. Approved files become visible in the public gallery; rejected files are removed from object storage. Moderation is enforced in the Worker API, not just in the frontend.
+
+## Self-hosting and migration
+
+The self-hosted runtime and complete migration instructions are in [SELF_HOSTING.md](./SELF_HOSTING.md). It uses Docker Compose, Wrangler's local Workers runtime, persistent local D1/R2 emulation, and Caddy for HTTPS. It does not require Cloudflare services on the destination server.
+
+Every update merged or pushed to `main` triggers [the self-hosted release workflow](./.github/workflows/self-hosted-release.yml), which builds a versioned ZIP and publishes it under GitHub Releases. The ZIP contains the current source and deployment files; user data and secrets are deliberately excluded.
+
+To migrate existing Cloudflare data, export D1 and R2 first using `bash scripts/export-cloudflare.sh`, then import it on the target server with `bash scripts/import-selfhost.sh`. Keep the migration folder private: it contains account records, password hashes, sessions and user uploads.
+
+## Local development
+
+Requires Node.js 22.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (normally http://localhost:5173). The frontend defaults to the current Anime Night Worker API origin. If you deploy the Worker under a different hostname, set `VITE_API_BASE_URL` to that Worker origin before building.
-
-## Deploy to Cloudflare Workers
-
-1. Push or merge the project files to the GitHub repository.
-2. In Cloudflare Workers, connect the repository or deploy with Wrangler.
-3. Build command: `npm run build`
-4. Deploy command: `npx wrangler deploy`
-5. Ensure the project root contains `wrangler.toml` and `worker.js`.
-
-For local Worker preview:
+For the full Worker API with local persistent D1/R2 bindings:
 
 ```bash
 npm run build
-npx wrangler dev
+npm run selfhost
 ```
 
-Cloudflare will provide a `workers.dev` address. A custom domain is optional.
-
-## Build
-
-```bash
-npm run build
-```
-
-The production files are generated in `dist/`. GitHub Actions runs this build on pushes to the integration branch and on pull requests targeting `main`.
+The self-hosted Wrangler config is `wrangler.selfhost.toml`; do not use it to deploy to Cloudflare.
