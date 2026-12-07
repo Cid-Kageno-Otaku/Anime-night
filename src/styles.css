@@ -278,3 +278,8 @@
 .rtl .social-hub,.rtl .social-card{text-align:right}
 .rtl .social-following-row{text-align:right}
 @media(max-width:720px){.social-layout{grid-template-columns:1fr}.social-user{gap:7px}.social-follow,.social-message{padding:7px}.social-notice{align-items:flex-start}}
+
+.social-profile-link{border:0;background:transparent;color:var(--text);padding:0;text-align:inherit;cursor:pointer;font:inherit}
+.social-profile-link:hover{color:#c7b7ff}
+.social-public-profile{display:grid;gap:12px}
+.social-profile-actions{display:flex;gap:8px;flex-wrap:wrap}
