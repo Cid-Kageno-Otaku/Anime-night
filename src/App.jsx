@@ -165,8 +165,8 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  async function loadNews() {
-    if (newsLoaded || newsBusy) return;
+  async function loadNews(force = false) {
+    if ((newsLoaded && !force) || newsBusy) return;
     setNewsBusy(true);
     try {
       const top = await getTopJikan();
@@ -290,7 +290,7 @@ export default function App() {
 
         {page==="favorites" && <section className="listing-page"><PageTitle kicker="YOUR COLLECTION" title={t.favorites} subtitle={rtl?"انیمه‌هایی که برای بعد ذخیره کرده‌ای":"Your personal watchlist, saved in this browser."}/>{favorites.length ? <div className="poster-grid">{favorites.map(item=><Poster key={item.id} item={item} lang={lang} saved onSave={()=>toggleFavorite(item)} onClick={()=>openDetail(item)}/>)}</div> : <div className="empty-state large"><Heart size={34}/><h3>{t.emptyFav}</h3><button className="primary-btn" onClick={()=>navigate("discover")}>{t.explore}</button></div>}</section>}
 
-        {page==="news" && <NewsCenter lang={lang} externalNews={news} busy={newsBusy} error={error} onRetry={()=>{setNewsLoaded(false);loadNews();}}/>}
+        {page==="news" && <NewsCenter lang={lang} externalNews={news} busy={newsBusy} error={error} onRetry={()=>loadNews(true)}/>}
       </div>
       <footer className="footer"><span>© 2026 ANIME NIGHT</span><span>{t.footer}</span><span>{t.apiNote}</span></footer>
     </main>
