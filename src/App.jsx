@@ -11,7 +11,7 @@ import AccountModal from "./AccountModal";
 import { UserPanel, AdminPanel } from "./ControlPanels";
 import { VideoFeed, CreationsGallery } from "./MediaHub";
 import SocialHub from "./SocialHub";
-import { UI, getUiLanguage, translateAnimeItems } from "./i18n";
+import { UI, getUiLanguage, translateAnimeItems, genreLabel } from "./i18n";
 import LanguagePicker from "./LanguagePicker";
 import NewsCenter from "./NewsCenter";
 
@@ -277,7 +277,7 @@ export default function App() {
 
         {page==="characters" && <section className="listing-page"><PageTitle kicker="CHARACTER DATABASE" title={t.characters} subtitle={t.searchHint}/><div className="search-panel"><div className="search-field"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&runSearch(query,"character")} placeholder={t.searchPlaceholder}/><button onClick={()=>{setSearchType("character");runSearch(query,"character");}}>{t.discover}</button></div></div>{busy?<Loading text={t.loading}/>:renderGrid(results,true)}</section>}
 
-        {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{g}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{selectedGenre}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
+        {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{genreLabel(g,lang)}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{genreLabel(selectedGenre,lang)}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
 
         {page==="forum" && <Community lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>}
         {page==="social" && account && <SocialHub account={account} lang={lang}/>}
