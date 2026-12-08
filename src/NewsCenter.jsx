@@ -77,21 +77,21 @@ export function StaffNewsManager({ lang = "en" }) {
     finally { setBusy(false); }
   }
   async function remove(id) {
-    if(!window.confirm("Delete this article?"))return;
+    if(!window.confirm(L("این مقاله حذف شود؟","Delete this article?")))return;
     try { await apiRequest("/staff-news/"+encodeURIComponent(id),{method:"DELETE",body:{}});setItems(old=>old.filter(x=>x.id!==id)); }
     catch(e){setError(e.message);}
   }
   return <section className="control-card staff-news-manager">
-    <div className="control-card-heading"><h3>Staff & community articles</h3><span className="control-muted">Published immediately · staff roles only</span></div>
+    <div className="control-card-heading"><h3>{L("اخبار و مقالات تحریریه","Staff & community articles")}</h3><span className="control-muted">{L("انتشار فوری؛ فقط برای اعضای دارای نقش مدیریتی","Published immediately · staff roles only")}</span></div>
     <form className="staff-news-form" onSubmit={publish}>
-      <label>Headline<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={160} required placeholder=L("عنوان مقاله","Article headline")/></label>
-      <label>Short summary<textarea value={summary} onChange={e=>setSummary(e.target.value)} maxLength={500} rows={2} placeholder=L("مقدمه کوتاه","A short introduction")/></label>
-      <label>Article body<textarea value={body} onChange={e=>setBody(e.target.value)} maxLength={15000} rows={7} required placeholder=L("متن مقاله را بنویس…","Write the article…")/></label>
-      <label>Cover image URL (optional)<input type="url" value={coverImageUrl} onChange={e=>setCoverImageUrl(e.target.value)} placeholder="https://…"/></label>
-      <label>Source URL (optional)<input type="url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} placeholder="https://…"/></label>
+      <label>{L("عنوان مقاله","Headline")}<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={160} required placeholder={L("عنوان مقاله","Article headline")}/></label>
+      <label>{L("خلاصه کوتاه","Short summary")}<textarea value={summary} onChange={e=>setSummary(e.target.value)} maxLength={500} rows={2} placeholder={L("مقدمه کوتاه","A short introduction")}/></label>
+      <label>{L("متن مقاله","Article body")}<textarea value={body} onChange={e=>setBody(e.target.value)} maxLength={15000} rows={7} required placeholder={L("متن مقاله را بنویس…","Write the article…")}/></label>
+      <label>{L("نشانی تصویر کاور (اختیاری)","Cover image URL (optional)")}<input type="url" value={coverImageUrl} onChange={e=>setCoverImageUrl(e.target.value)} placeholder="https://…"/></label>
+      <label>{L("نشانی منبع (اختیاری)","Source URL (optional)")}<input type="url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} placeholder="https://…"/></label>
       <button className="community-primary" disabled={busy || !title.trim() || !body.trim()}><Send size={15}/>{busy?L("در حال انتشار…","Publishing…"):L("انتشار مقاله","Publish article")}</button>
     </form>
     {message&&<p className="control-success">{message}</p>}{error&&<p className="account-error">{error}</p>}
-    <div className="control-content-list">{items.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.title}</strong><small>@{item.author} · {new Date(item.publishedAt||item.createdAt).toLocaleString()}</small></div><button className="control-delete" onClick={()=>remove(item.id)} title=L("حذف","Delete")><Trash2 size={15}/></button></div>)}</div>
+    <div className="control-content-list">{items.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.title}</strong><small>@{item.author} · {new Date(item.publishedAt||item.createdAt).toLocaleString()}</small></div><button className="control-delete" onClick={()=>remove(item.id)} title={L("حذف","Delete")}><Trash2 size={15}/></button></div>)}</div>
   </section>;
 }
