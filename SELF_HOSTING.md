@@ -1,71 +1,56 @@
 # Anime Night — Self-hosted deployment
 
-This package runs the same Worker API and React frontend on your own Linux server using Wrangler's local Workers runtime. D1 and R2 are emulated locally and persisted in a Docker volume; the application does not need a Cloudflare account on the destination server.
+This release runs Anime Night on a standard Linux server. The destination server does **not** need Cloudflare, Workers, D1 or R2. The API runs in the local Wrangler Workers runtime with a persistent local database. MinIO provides private S3-compatible file storage; a separate SMTP mailer and background dispatcher deliver queued email.
+
+## Included services
+- **anime-night:** frontend and API.
+- **MinIO:** private object storage for uploads, persisted in `minio-data`.
+- **Mailer:** isolated SMTP delivery service using Nodemailer.
+- **Email dispatcher:** background queue processor with exponential retries; after eight attempts messages are marked failed.
+- **Caddy:** reverse proxy and automatic HTTPS.
+
+Only Caddy publishes public ports. MinIO console is bound to server loopback at port 9001; use an SSH tunnel to access it remotely.
 
 ## Requirements
+- Linux VPS/dedicated server with Docker Engine and Docker Compose v2.
+- Domain pointed to server public IP; inbound TCP 80/443 open.
+- SMTP credentials from a transactional email provider. Configure SPF, DKIM and DMARC for reliable delivery.
 
-- A Linux VPS or dedicated server with Docker Engine and the Docker Compose plugin.
-- A domain name pointed to the server's public IP (A/AAAA records).
-- Inbound TCP ports 80 and 443 open. Caddy obtains and renews HTTPS certificates automatically when DOMAIN is a real public domain.
-- For migration from Cloudflare: Node.js/npm, Wrangler authenticated to the source Cloudflare account, AWS CLI, and an R2 S3 API token with read access to the `anime-night-media` bucket.
+## Install
+1. Download and extract the self-hosted ZIP from GitHub Releases.
+2. Copy `.env.example` to `.env`.
+3. Set `DOMAIN`, `ACME_EMAIL`, and replace `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `MAILER_TOKEN`, `INTERNAL_API_TOKEN` with long unique random secrets.
+4. Configure SMTP host, port, TLS mode, username, password and verified `MAIL_FROM`. Port 587 normally uses `SMTP_SECURE=false` (STARTTLS); port 465 normally uses `true`.
+5. Start: `docker compose up -d --build`; inspect with `docker compose ps` and `docker compose logs -f anime-night mailer email-dispatcher`.
+6. Open `https://YOUR_DOMAIN`.
 
-## First install
+The first start creates the MinIO bucket. Local database state lives in `anime-night-data`; uploaded files live in `minio-data`. Keep both volumes.
 
-1. Copy the package to the server and enter its directory.
-2. Copy `.env.example` to `.env`; set `DOMAIN` to your real domain and `ACME_EMAIL` to an email address.
-3. Build and start:
-   ```bash
-   docker compose up -d --build
-   ```
-4. Check status and logs:
-   ```bash
-   docker compose ps
-   docker compose logs -f anime-night
-   ```
-5. Open `https://YOUR_DOMAIN`.
+## Email
+New registrations queue a welcome email. The dispatcher checks the outbox every 15 seconds by default. Failed deliveries retry with exponential backoff; after eight attempts they remain marked failed and visible to Super Admin. Configure SMTP before expecting delivery. Email verification and password-reset flows are separate account features and are not activated by this infrastructure release.
 
-The application listens internally on port 8787. Caddy is the public reverse proxy and handles HTTPS. Do not expose port 8787 directly to the internet. The persistent database and media store live in the `anime-night-data` Docker volume. Never run `docker compose down -v` unless you intend to erase that volume.
+## Uploads and MinIO
+Community creations are uploaded to the private MinIO bucket. Pending media is visible only to its owner or Super Admin; approved media is served publicly through the application; rejected files are deleted. The upload cap remains 50 MB. MinIO console: `http://127.0.0.1:9001`; remote access example: `ssh -L 9001:127.0.0.1:9001 user@server`. Never expose MinIO API/console publicly.
+
+## Backups
+Back up **both** persistent volumes and the private `.env` file. Restore database and media together.
+```bash
+docker run --rm -v anime-night_anime-night-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-night-db.tgz -C /data .
+docker run --rm -v anime-night_minio-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-night-media.tgz -C /data .
+```
+Compose may prefix volume names; confirm with `docker volume ls`. Store backups off-server and encrypt them.
 
 ## Move data from Cloudflare
+Cloudflare is required only on a trusted workstation for the one-time export; the destination does not need Cloudflare access.
+1. Authenticate Wrangler to the source account and install AWS CLI.
+2. Create an R2 S3 API token with read access; set `CF_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+3. Run `bash scripts/export-cloudflare.sh` to export D1 SQL and R2 media into private `migration/`.
+4. Copy project and migration folder to destination; configure `.env`.
+5. Run `docker compose up -d minio`, then `bash scripts/import-selfhost.sh`.
+6. Verify account login, roles, community records, creations and media previews before DNS cutover.
 
-Do this before switching DNS or disabling the Cloudflare deployment.
+## Updates
+Download the newest versioned GitHub Release ZIP, extract over a copy of the app directory, then run `docker compose up -d --build`. Keep existing volumes and `.env`; never run `docker compose down -v` for routine upgrades.
 
-1. Install and authenticate Wrangler on a trusted computer that can access the current Cloudflare account.
-2. Create an R2 S3 API token with read access to the `anime-night-media` bucket. Keep the key and secret private; do not put them in Git or the application package.
-3. Install AWS CLI and set these environment variables in your shell:
-   - `CF_ACCOUNT_ID`: your Cloudflare account ID.
-   - `R2_ACCESS_KEY_ID`: the R2 S3 access key.
-   - `R2_SECRET_ACCESS_KEY`: the R2 S3 secret.
-4. Run:
-   ```bash
-   bash scripts/export-cloudflare.sh
-   ```
-   This exports the D1 database to `migration/anime-night-d1.sql` and copies R2 objects to `migration/media/`. Treat the migration folder as sensitive: it contains user records, password hashes, sessions and uploaded files. Do not publish it.
-5. Copy the entire project folder, including the `migration/` directory, to the new server. Create `.env` and set the domain.
-6. Run:
-   ```bash
-   docker compose build
-   bash scripts/import-selfhost.sh
-   docker compose up -d
-   ```
-   The import script stops the app, imports the SQL into the local D1-compatible database and restores media objects into the local R2-compatible store.
-7. Verify login, community data, uploaded media, and admin permissions before changing DNS.
-
-## Backups and updates
-
-- Back up the persistent volume regularly. A simple offline backup can be made with:
-  ```bash
-  docker run --rm -v anime-night_anime-night-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-night-data-backup.tgz -C /data .
-  ```
-  Your actual volume name may be prefixed by the Compose project directory; check `docker volume ls`.
-- Update to a new package by replacing the application files, then run `docker compose up -d --build`. Keep the existing Docker volume. Never remove the volume during routine upgrades.
-- Each push to the GitHub main branch builds a new self-hosted ZIP and publishes it as a GitHub Release asset. Download the latest release asset and follow this guide to update.
-- Keep a copy of `.env` and the data-volume backup outside the application folder.
-
-## Runtime notes
-
-- The self-hosted Wrangler config is `wrangler.selfhost.toml`; it is intentionally separate from the Cloudflare production config.
-- The API uses the same Worker code in both environments. D1 and R2 local state is stored under `/data/.wrangler/state` and survives container restarts.
-- YouTube channel sources and uploaded-creation approvals remain in the database, so they move with the D1 export.
-- YouTube videos remain embedded from YouTube; the package does not download or mirror third-party videos.
-- The default upload cap is 50 MB. Increase it only after considering server storage, request-body limits and backup size.
+## Security
+Keep `.env`, backups and `migration/` private; use unique secrets and verified SMTP sender domain; keep MinIO private; update OS and Docker images; test restores regularly.
