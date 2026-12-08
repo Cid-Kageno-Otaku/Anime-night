@@ -267,6 +267,7 @@ async function setup(db) {
     target_type TEXT, target_id TEXT, details TEXT, created_at TEXT NOT NULL
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON user_notifications (user_id, created_at DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_catalog_api_cache_expiry ON catalog_api_cache (expires_at)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON direct_messages (sender_id, recipient_id, created_at)").run();
   const emailColumns=await db.prepare("PRAGMA table_info(email_outbox)").all(), emailNames=emailColumns.results.map(c=>c.name);
   if(!emailNames.includes("attempts"))await db.prepare("ALTER TABLE email_outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run();
@@ -303,6 +304,7 @@ async function handleApi(request, env) {
     if (cached && Date.parse(cached.expiresAt) > Date.now()) {
       return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "HIT" } });
     }
+    await db.prepare("DELETE FROM catalog_api_cache WHERE expires_at < ?").bind(new Date(Date.now()-86400000).toISOString()).run();
     const sourceIp=request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || request.headers.get("CF-Connecting-IP") || "unknown";
     const rateKey=await sha256Hex("catalog:"+sourceIp),windowStart=Math.floor(Date.now()/60000);
     const rate=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(rateKey).first();
