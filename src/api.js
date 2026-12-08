@@ -6,7 +6,7 @@ function proxyImages(value) {
     if (typeof value === "string" && value.startsWith("https://")) {
       try {
         const imageUrl = new URL(value);
-        if (/^s\\d+\\.anilist\\.co$/i.test(imageUrl.hostname)) {
+        if (/^s[0-9]+[.]anilist[.]co$/i.test(imageUrl.hostname)) {
           return `${API_BASE}/api/catalog/image?url=${encodeURIComponent(value)}`;
         }
       } catch {}
