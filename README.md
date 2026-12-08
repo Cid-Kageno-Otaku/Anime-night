@@ -10,7 +10,7 @@ Anime Night combines information from established anime data providers with memb
 
 ### Discover anime
 
-Explore anime through search and discovery tools, and browse information such as genres, characters and related news. Anime information is retrieved through integrations with **AniList** and **Jikan**, providing a convenient starting point for finding new series and learning more about familiar titles.
+Explore anime through search and discovery tools, and browse information such as genres, characters and related news. Anime information is retrieved through the **AniList** catalogue API, accessed through the Anime Night server, providing a convenient starting point for finding new series and learning more about familiar titles.
 
 ### Build a personal anime space
 
@@ -45,7 +45,7 @@ flowchart TD
     API --> AUTH[Authentication and permissions]
     API --> DB[(Persistent database)]
     API --> MEDIA[Media storage]
-    API --> EXT[AniList, Jikan and YouTube RSS]
+    API --> EXT[AniList and Anime News Network RSS]
     EXT --> API
     AUTH --> DB
 ```
@@ -94,7 +94,7 @@ The intent is to keep privileged operations under operator control and to make m
 Anime Night has two deployment paths:
 
 - **Cloudflare deployment:** the Worker API uses Cloudflare D1 for persistent relational data. Media uploads require an enabled R2 bucket and a Worker binding named `MEDIA`.
-- **Self-hosted deployment:** Docker Compose runs the application and its supporting services on a Linux server. The self-hosted stack includes persistent database storage, MinIO-compatible object storage, SMTP mail delivery with a background queue and retries, and Caddy for HTTPS. Cloudflare services are not required on the destination server.
+- **Self-hosted deployment:** Docker Compose runs the application as a native Node.js service on a Linux server, with persistent SQLite storage, MinIO-compatible object storage, SMTP mail delivery with a background queue and retries, and Caddy for HTTPS. The production container does not use Wrangler or the Cloudflare Workers runtime; Cloudflare services are not required on the destination server.
 
 ```mermaid
 flowchart TB
@@ -158,7 +158,7 @@ To build the frontend:
 npm run build
 ```
 
-For the local Worker API and persistent self-hosted runtime, see [SELF_HOSTING.md](./SELF_HOSTING.md). The self-hosted Wrangler configuration is `wrangler.selfhost.toml`; it is intended for the local/self-hosted runtime, not for deploying the production Cloudflare Worker.
+For the local Worker API and persistent self-hosted runtime, see [SELF_HOSTING.md](./SELF_HOSTING.md). The self-hosted edition runs with `node scripts/selfhost-server.mjs`; it does not use a Cloudflare Workers runtime. Wrangler remains an optional tool only for deploying the separate Cloudflare test environment.
 
 ## Project principles
 
