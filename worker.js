@@ -303,6 +303,15 @@ async function handleApi(request, env) {
     if (cached && Date.parse(cached.expiresAt) > Date.now()) {
       return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "HIT" } });
     }
+    const sourceIp=request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const rateKey=await sha256Hex("catalog:"+sourceIp),windowStart=Math.floor(Date.now()/60000);
+    const rate=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(rateKey).first();
+    if(rate?.windowStart===windowStart && Number(rate.requestCount)>=80) {
+      if(cached)return new Response(cached.responseJson,{headers:{"Content-Type":"application/json; charset=utf-8",...corsHeaders,"Cache-Control":"public, max-age=30","X-Catalog-Cache":"STALE"}});
+      return json({errors:[{message:"The shared anime catalogue is busy. Please retry in a minute."}]},429);
+    }
+    await db.prepare("INSERT INTO translation_rate_limits (client_hash,window_start,request_count) VALUES (?,?,1) ON CONFLICT(client_hash) DO UPDATE SET window_start=excluded.window_start,request_count=CASE WHEN translation_rate_limits.window_start=excluded.window_start THEN translation_rate_limits.request_count+1 ELSE 1 END")
+      .bind(rateKey,windowStart).run();
     try {
       const upstream = await fetch("https://graphql.anilist.co", {
         method: "POST",
