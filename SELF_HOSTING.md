@@ -1,4 +1,4 @@
-# Anime Night — Standalone self-hosted deployment
+# Anime Moon Night — Standalone self-hosted deployment
 
 This is the production deployment path for a normal Linux server. **The destination server does not need a Cloudflare account, Cloudflare API token, Workers runtime, Wrangler, D1, R2, Pages, or any Cloudflare connection.**
 
@@ -6,8 +6,8 @@ The application API runs as a native Node.js process. Persistent application dat
 
 ## Included services
 
-- **Anime Night:** React frontend and native Node.js API process.
-- **SQLite:** persistent local database in the `anime-night-data` volume.
+- **Anime Moon Night:** React frontend and native Node.js API process.
+- **SQLite:** persistent local database in the `anime-moon-night-data` volume.
 - **MinIO:** private S3-compatible object storage in `minio-data`.
 - **Mailer:** isolated SMTP delivery service using Nodemailer.
 - **Email dispatcher:** polls the outbox and retries temporary failures with exponential backoff; after eight failed attempts messages are marked failed.
@@ -28,16 +28,16 @@ The application container uses Node.js built-ins for its HTTP server and SQLite 
 2. Copy `.env.example` to `.env`.
 3. Set `DOMAIN`, `ACME_EMAIL`, and replace `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `MAILER_TOKEN`, and `INTERNAL_API_TOKEN` with long unique random secrets.
 4. Configure SMTP host, port, TLS mode, username, password and verified `MAIL_FROM`. Port 587 normally uses `SMTP_SECURE=false` (STARTTLS); port 465 normally uses `true`.
-5. Start: `docker compose up -d --build`; inspect with `docker compose ps` and `docker compose logs -f anime-night mailer email-dispatcher`.
+5. Start: `docker compose up -d --build`; inspect with `docker compose ps` and `docker compose logs -f anime-moon-night mailer email-dispatcher`.
 6. Open `https://YOUR_DOMAIN`.
 
-The first start creates the MinIO bucket. Local database state lives in `anime-night-data`; uploaded files live in `minio-data`. Keep both volumes. The app container serves the frontend and API on the same origin, so browsers do not call the upstream anime APIs directly.
+The first start creates the MinIO bucket. Local database state lives in `anime-moon-night-data`; uploaded files live in `minio-data`. Keep both volumes. The app container serves the frontend and API on the same origin, so browsers do not call the upstream anime APIs directly.
 
 ## Anime catalogue and region-restricted APIs
 
-Discovery requests are sent to the Anime Night server first. The server queries the AniList GraphQL API, stores successful responses in the local SQLite cache, and serves cached data to visitors. Search results use a shorter cache lifetime; catalogue pages and anime details use longer lifetimes. If the upstream temporarily fails, a previously cached response can still be served.
+Discovery requests are sent to the Anime Moon Night server first. The server queries the AniList GraphQL API, stores successful responses in the local SQLite cache, and serves cached data to visitors. Search results use a shorter cache lifetime; catalogue pages and anime details use longer lifetimes. If the upstream temporarily fails, a previously cached response can still be served.
 
-Poster, banner and character images from AniList are also routed through the Anime Night server. When MinIO is configured, fetched images are cached there, so subsequent visitors do not need to fetch those images from AniList's image CDN directly.
+Poster, banner and character images from AniList are also routed through the Anime Moon Night server. When MinIO is configured, fetched images are cached there, so subsequent visitors do not need to fetch those images from AniList's image CDN directly.
 
 The public Jikan API is no longer used: its public service was discontinued in October 2026. The external news tab now reads Anime News Network's public RSS feed through the server and caches the result locally.
 
@@ -67,8 +67,8 @@ The dispatcher checks the outbox every 15 seconds by default. Failed deliveries 
 Back up **both** persistent volumes and the private `.env` file. Restore database and media together.
 
 ```bash
-docker run --rm -v anime-night_anime-night-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-night-db.tgz -C /data .
-docker run --rm -v anime-night_minio-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-night-media.tgz -C /data .
+docker run --rm -v anime-moon-night_anime-moon-night-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-moon-night-db.tgz -C /data .
+docker run --rm -v anime-moon-night_minio-data:/data -v "$PWD":/backup alpine tar czf /backup/anime-moon-night-media.tgz -C /data .
 ```
 
 Compose may prefix volume names; confirm with `docker volume ls`. Store backups off-server and encrypt them.
