@@ -61,6 +61,7 @@ export default function App() {
   const [languageOpen, setLanguageOpen] = useState(false);
   const [page, setPage] = useState("home");
   const [home, setHome] = useState(null);
+  const [homeOriginal, setHomeOriginal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -74,6 +75,7 @@ export default function App() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.getItem("av-favorites") || "[]"));
   const [news, setNews] = useState([]);
+  const [newsOriginal, setNewsOriginal] = useState([]);
   const [newsBusy, setNewsBusy] = useState(false);
   const [newsLoaded, setNewsLoaded] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -111,14 +113,12 @@ export default function App() {
 
   async function loadHome() {
     setLoading(true); setError("");
-    try { const data = await getHomeData();
-      await Promise.all([data.trending?.media, data.popular?.media, data.seasonal?.media].filter(Boolean).map(items => translateAnimeItems(items, lang)));
-      setHome(data); }
+    try { const data = await getHomeData(); setHomeOriginal(data); }
     catch (e) { setError(e.message || "Could not load catalog."); }
     finally { setLoading(false); }
   }
   useEffect(() => { loadHome(); }, []);
-  useEffect(() => { if (home) { const data = structuredClone(home); Promise.all([data.trending?.media, data.popular?.media, data.seasonal?.media].filter(Boolean).map(items => translateAnimeItems(items, lang))).then(() => setHome(data)); } }, [lang]);
+  useEffect(() => { if (homeOriginal) { const data = structuredClone(homeOriginal); Promise.all([data.trending?.media, data.popular?.media, data.seasonal?.media].filter(Boolean).map(items => translateAnimeItems(items, lang))).then(() => setHome(data)); } }, [homeOriginal, lang]);
 
   const favoriteIds = useMemo(() => new Set(favorites.map(x => x.id)), [favorites]);
   async function toggleFavorite(item) {
@@ -175,11 +175,12 @@ export default function App() {
         catch { return []; }
       }));
       const merged = batches.flat().sort((a,b) => new Date(b.date)-new Date(a.date)).slice(0, 18);
-      await translateAnimeItems(merged, lang);
-      setNews(merged); setNewsLoaded(true);
+      setNewsOriginal(merged); setNewsLoaded(true);
     } catch (e) { setError(e.message); }
     finally { setNewsBusy(false); }
   }
+
+  useEffect(() => { if (newsOriginal.length) { const items = structuredClone(newsOriginal); translateAnimeItems(items, lang).then(setNews); } }, [newsOriginal, lang]);
 
   function navigate(next) { setPage(next); setMobileMenu(false); setError(""); if (next === "news") loadNews(); }
   function randomAnime() {
