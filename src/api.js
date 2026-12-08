@@ -76,7 +76,7 @@ export async function searchCharacters(term, page = 1) {
           description(asHtml: false)
           favourites siteUrl
           media(perPage: 3, sort: POPULARITY_DESC) {
-            nodes { id title { romaji english } type }
+            nodes { id title { romaji english native } type }
           }
         }
       }
