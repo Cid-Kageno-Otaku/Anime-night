@@ -8,4 +8,4 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build
 ENV NODE_ENV=production
 EXPOSE 8787
-CMD ["npm", "run", "selfhost"]
+CMD ["node","scripts/selfhost-entrypoint.mjs"]

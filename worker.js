@@ -112,6 +112,33 @@ const json = (data, status = 200) =>
 
 const makeId = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+async function queueEmail(db,userId,toEmail,subject,textBody) {
+  await db.prepare("INSERT INTO email_outbox (id,user_id,to_email,subject,text_body,status,created_at,next_attempt_at) VALUES (?,?,?,?,?,'queued',?,?)").bind(makeId(),userId,toEmail,subject,textBody,now(),now()).run();
+}
+const storageEncoder = new TextEncoder();
+const hex = bytes => Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("");
+async function sha256Hex(v){return hex(await crypto.subtle.digest("SHA-256",typeof v==="string"?storageEncoder.encode(v):v));}
+async function hmac(key,v){const k=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-256"},false,["sign"]);return new Uint8Array(await crypto.subtle.sign("HMAC",k,storageEncoder.encode(v)));}
+function storageConfigured(env){return Boolean(env.STORAGE_ENDPOINT&&env.STORAGE_ACCESS_KEY&&env.STORAGE_SECRET_KEY&&env.STORAGE_BUCKET);}
+async function s3ObjectRequest(env,method,key,body=null,contentType=""){
+  const url=new URL(env.STORAGE_ENDPOINT),bucket=encodeURIComponent(env.STORAGE_BUCKET);
+  const objectPath=String(key).split("/").map(encodeURIComponent).join("/");
+  url.pathname=`${url.pathname.replace(/\/$/,"")}/${bucket}/${objectPath}`;
+  const payload=body===null?new Uint8Array():body instanceof Uint8Array?body:new Uint8Array(body);
+  const payloadHash=await sha256Hex(payload),amzDate=new Date().toISOString().replace(/[:-]|\.\d{3}/g,""),dateStamp=amzDate.slice(0,8);
+  const headers={"x-amz-content-sha256":payloadHash,"x-amz-date":amzDate};if(contentType)headers["content-type"]=contentType;
+  const names=Object.keys(headers).sort(),canonicalHeaders=`host:${url.host}\n`+names.map(n=>`${n}:${headers[n].trim()}\n`).join("");
+  const signedHeaders=["host",...names].sort().join(";"),canonicalRequest=[method,url.pathname,url.search.slice(1),canonicalHeaders,signedHeaders,payloadHash].join("\n");
+  const region=env.STORAGE_REGION||"us-east-1",scope=`${dateStamp}/${region}/s3/aws4_request`,toSign=["AWS4-HMAC-SHA256",amzDate,scope,await sha256Hex(canonicalRequest)].join("\n");
+  const kd=await hmac(storageEncoder.encode("AWS4"+env.STORAGE_SECRET_KEY),dateStamp),kr=await hmac(kd,region),ks=await hmac(await hmac(kr,"s3"),"aws4_request");
+  const signingKey=await crypto.subtle.importKey("raw",ks,{name:"HMAC",hash:"SHA-256"},false,["sign"]),signature=hex(await crypto.subtle.sign("HMAC",signingKey,storageEncoder.encode(toSign)));
+  headers.Authorization=`AWS4-HMAC-SHA256 Credential=${env.STORAGE_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const response=await fetch(url,{method,headers,body:method==="PUT"?payload:undefined});
+  if(method==="GET"&&response.status===404)return null;if(!response.ok)throw new Error(`S3 storage request failed (${response.status})`);return response;
+}
+async function mediaPut(env,key,stream,contentType){if(env.MEDIA)return env.MEDIA.put(key,stream,{httpMetadata:{contentType,cacheControl:"private, max-age=0"}});if(!storageConfigured(env))throw Error("Media storage is not configured");await s3ObjectRequest(env,"PUT",key,await new Response(stream).arrayBuffer(),contentType);}
+async function mediaGet(env,key){if(env.MEDIA)return env.MEDIA.get(key);if(!storageConfigured(env))return null;const r=await s3ObjectRequest(env,"GET",key);return r?{body:r.body,headers:r.headers}:null;}
+async function mediaDelete(env,key){if(env.MEDIA)return env.MEDIA.delete(key);if(storageConfigured(env))await s3ObjectRequest(env,"DELETE",key);}
 
 async function bodyOf(request) {
   try {
@@ -224,6 +251,12 @@ async function setup(db) {
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON user_notifications (user_id, created_at DESC)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON direct_messages (sender_id, recipient_id, created_at)").run();
+  const emailColumns=await db.prepare("PRAGMA table_info(email_outbox)").all(), emailNames=emailColumns.results.map(c=>c.name);
+  if(!emailNames.includes("attempts"))await db.prepare("ALTER TABLE email_outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run();
+  if(!emailNames.includes("next_attempt_at"))await db.prepare("ALTER TABLE email_outbox ADD COLUMN next_attempt_at TEXT").run();
+  if(!emailNames.includes("last_error"))await db.prepare("ALTER TABLE email_outbox ADD COLUMN last_error TEXT").run();
+  if(!emailNames.includes("sent_at"))await db.prepare("ALTER TABLE email_outbox ADD COLUMN sent_at TEXT").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_email_outbox_queue ON email_outbox (status,next_attempt_at,created_at)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_follows_followed ON user_follows (followed_id, created_at DESC)").run();
   const watchlistColumns = await db.prepare("PRAGMA table_info(community_watchlist)").all();
   if (!watchlistColumns.results.some(column => column.name === "anime_data")) {
@@ -242,6 +275,21 @@ async function handleApi(request, env) {
   const authUser = await getAuthUser(request, db);
   if (authUser?.status === "suspended" && path !== "/api/auth/logout") {
     return json({ error: "This account has been suspended. Contact an administrator." }, 403);
+  }
+
+  if(path==="/api/internal/email/dispatch"&&method==="POST"){
+    const supplied=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+    if(!env.INTERNAL_API_TOKEN||supplied!==env.INTERNAL_API_TOKEN)return json({error:"Forbidden"},403);
+    if(!env.MAILER_URL||!env.MAILER_TOKEN)return json({error:"Email delivery is not configured"},503);
+    const q=await db.prepare("SELECT id,to_email AS toEmail,subject,text_body AS textBody,attempts FROM email_outbox WHERE status IN ('queued','retry') AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY created_at ASC LIMIT 10").bind(now()).all();
+    let sent=0,retried=0,failed=0;
+    for(const mail of q.results){try{
+      const r=await fetch(`${env.MAILER_URL.replace(/\/$/,"")}/send`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${env.MAILER_TOKEN}`},body:JSON.stringify({to:mail.toEmail,subject:mail.subject,text:mail.textBody})});
+      if(!r.ok)throw Error(`Mailer returned HTTP ${r.status}`);
+      await db.prepare("UPDATE email_outbox SET status='sent',sent_at=?,last_error=NULL WHERE id=?").bind(now(),mail.id).run();sent++;
+    }catch(e){const attempts=Number(mail.attempts||0)+1,terminal=attempts>=8,delay=Math.min(3600,30*2**Math.min(attempts-1,7));
+      await db.prepare("UPDATE email_outbox SET status=?,attempts=?,next_attempt_at=?,last_error=? WHERE id=?").bind(terminal?"failed":"retry",attempts,new Date(Date.now()+delay*1000).toISOString(),String(e?.message||"Delivery failed").slice(0,300),mail.id).run();if(terminal)failed++;else retried++;}}
+    return json({success:true,processed:q.results.length,sent,retried,failed});
   }
 
   if (path === "/api/auth/register" && method === "POST") {
@@ -263,6 +311,7 @@ async function handleApi(request, env) {
     }
     await transferLegacyData(db, data.legacyClientId, user.id);
     const session = await createSession(user, db);
+    await queueEmail(db,user.id,email,"Welcome to Anime Night",`Hello ${username},\\n\\nYour Anime Night account is ready. You can now join discussions, follow creators and share your anime creations.\\n\\n— Anime Night`);
     return json({ success: true, token: session.token, expiresAt: session.expiresAt, user }, 201);
   }
   if (path === "/api/auth/login" && method === "POST") {
@@ -428,7 +477,7 @@ async function handleApi(request, env) {
   if (path === "/api/admin/email-outbox" && method === "GET") {
     if (!authUser || authUser.role !== "super_admin") return json({ error: "Super Admin access required" },403);
     const rows=await db.prepare("SELECT id,to_email AS toEmail,subject,status,created_at AS createdAt FROM email_outbox ORDER BY created_at DESC LIMIT 100").all();
-    return json({ success:true,items:rows.results,deliveryEnabled:false });
+    return json({ success:true,items:rows.results,deliveryEnabled:Boolean(env.MAILER_URL&&env.MAILER_TOKEN&&env.INTERNAL_API_TOKEN) });
   }
 
   const isStaff = user => ["moderator", "admin", "super_admin"].includes(user?.role);
@@ -589,7 +638,7 @@ async function handleApi(request, env) {
 
   if (path === "/api/creations" && method === "POST") {
     if (!authUser) return json({ error: "Please sign in before submitting an artwork" }, 401);
-    if (!env.MEDIA) return json({ error: "Media storage is not configured yet. The site administrator must enable R2 storage." }, 503);
+    if (!env.MEDIA && !storageConfigured(env)) return json({ error: "Media storage is not configured. Configure MinIO/S3 or Cloudflare R2." }, 503);
     const contentLength = Number(request.headers.get("Content-Length") || 0);
     if (contentLength > 50 * 1024 * 1024) return json({ error: "Maximum upload size is 50 MB" }, 413);
     const form = await request.formData();
@@ -617,11 +666,11 @@ async function handleApi(request, env) {
     const extension = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif", "video/mp4":"mp4", "video/webm":"webm", "video/quicktime":"mov" })[file.type];
     const id = makeId();
     const mediaKey = `creations/${id}.${extension}`;
-    await env.MEDIA.put(mediaKey, file.stream(), { httpMetadata: { contentType: file.type, cacheControl: "private, max-age=0" } });
+    await mediaPut(env,mediaKey,file.stream(),file.type);
     try {
       await db.prepare("INSERT INTO community_creations (id, user_id, title, description, category, media_key, media_type, original_filename, file_size, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
         .bind(id, authUser.id, title, description, category, mediaKey, file.type, String(file.name || `upload.${extension}`).slice(0, 180), file.size, now()).run();
-    } catch (error) { await env.MEDIA.delete(mediaKey); throw error; }
+    } catch (error) { await mediaDelete(env,mediaKey); throw error; }
     return json({ success: true, id, status: "pending", message: "Your submission is waiting for Super Admin approval." }, 201);
   }
 
@@ -642,7 +691,7 @@ async function handleApi(request, env) {
     const status = data.action === "approve" ? "approved" : "rejected";
     await db.prepare("UPDATE community_creations SET status = ?, rejection_reason = ?, reviewed_at = ?, reviewed_by = ?, published_at = ? WHERE id = ? AND status = 'pending'")
       .bind(status, status === "rejected" ? String(data.reason || "Not approved").slice(0, 300) : null, now(), authUser.id, status === "approved" ? now() : null, item.id).run();
-    if (status === "rejected" && env.MEDIA) await env.MEDIA.delete(item.mediaKey);
+    if (status === "rejected") await mediaDelete(env,item.mediaKey);
     await audit(authUser, `creation_${status}`, "creation", item.id);
     return json({ success: true, status });
   }
@@ -653,7 +702,7 @@ async function handleApi(request, env) {
     const item = await db.prepare("SELECT id, media_key AS mediaKey FROM community_creations WHERE id = ?").bind(deleteCreationMatch[1]).first();
     if (!item) return json({ error: "Submission not found" }, 404);
     await db.prepare("DELETE FROM community_creations WHERE id = ?").bind(item.id).run();
-    if (env.MEDIA) await env.MEDIA.delete(item.mediaKey);
+    await mediaDelete(env,item.mediaKey);
     await audit(authUser, "creation_deleted", "creation", item.id);
     return json({ success: true });
   }
@@ -1179,19 +1228,18 @@ export default {
     if (url.pathname.startsWith("/media/")) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
       try {
-        if (!env.DB || !env.MEDIA) return new Response("Media storage unavailable", { status: 503 });
+        if (!env.DB || (!env.MEDIA && !storageConfigured(env))) return new Response("Media storage unavailable", { status: 503 });
         await setup(env.DB);
         const key = decodeURIComponent(url.pathname.slice("/media/".length));
         if (!key.startsWith("creations/") || key.includes("..")) return new Response("Not found", { status: 404 });
         const item = await env.DB.prepare("SELECT user_id AS userId, status FROM community_creations WHERE media_key = ?").bind(key).first();
         const viewer = await getAuthUser(request, env.DB);
         if (!item || (item.status !== "approved" && item.userId !== viewer?.id && viewer?.role !== "super_admin")) return new Response("Not found", { status: 404 });
-        const object = await env.MEDIA.get(key);
+        const object = await mediaGet(env,key);
         if (!object) return new Response("Not found", { status: 404 });
         const headers = new Headers(corsHeaders);
-        object.writeHttpMetadata(headers);
+        if(typeof object.writeHttpMetadata==="function")object.writeHttpMetadata(headers);else{headers.set("Content-Type",object.headers.get("content-type")||"application/octet-stream");const etag=object.headers.get("etag");if(etag)headers.set("ETag",etag);}
         headers.set("Access-Control-Allow-Origin", "*");
-        headers.set("ETag", object.httpEtag);
         headers.set("Cache-Control", item.status === "approved" ? "public, max-age=3600" : "private, no-store");
         headers.set("X-Content-Type-Options", "nosniff");
         return new Response(object.body, { headers });

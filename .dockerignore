@@ -5,3 +5,4 @@ dist
 migration
 *.log
 .env
+.dev.vars

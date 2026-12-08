@@ -16,4 +16,11 @@ jobs:
           node-version: 22
       - run: npm install
       - run: node --check worker.js
+      - run: node --check scripts/selfhost-entrypoint.mjs
+      - run: node --check mailer/index.mjs
+      - run: node --check mailer/dispatcher.mjs
       - run: npm run build
+      - name: Validate self-hosted Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
