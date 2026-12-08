@@ -1,7 +1,8 @@
 {
   "name": "anime-night",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "releaseCodename": "NIGHTFALL",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
