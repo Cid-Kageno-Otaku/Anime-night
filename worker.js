@@ -296,8 +296,8 @@ async function handleApi(request, env) {
     if (!validText(data?.query, 30000)) return json({ errors: [{ message: "Invalid GraphQL query" }] }, 400);
     const variables = data.variables && typeof data.variables === "object" ? data.variables : {};
     const cacheKey = await sha256Hex(JSON.stringify({ query: data.query, variables }));
-    const detailQuery = /Media\\s*\\(\\s*id\\s*:/i.test(data.query);
-    const searchQuery = /search\\s*:/i.test(data.query);
+    const detailQuery = /Media\s*\(\s*id\s*:/i.test(data.query);
+    const searchQuery = /search\s*:/i.test(data.query);
     const ttlMs = detailQuery ? 86400000 : searchQuery ? 300000 : 3600000;
     const cached = await db.prepare("SELECT response_json AS responseJson, expires_at AS expiresAt FROM catalog_api_cache WHERE cache_key=?").bind(cacheKey).first();
     if (cached && Date.parse(cached.expiresAt) > Date.now()) {
@@ -349,6 +349,43 @@ async function handleApi(request, env) {
     return json({success:true,processed:q.results.length,sent,retried,failed});
   }
 
+
+
+  // External anime news is fetched by the server, not from visitors' browsers.
+  if (path === "/api/news/world" && method === "GET") {
+    const cacheKey = "ann-world-news-v1";
+    const cached = await db.prepare("SELECT response_json AS responseJson, expires_at AS expiresAt FROM catalog_api_cache WHERE cache_key=?").bind(cacheKey).first();
+    if (cached && Date.parse(cached.expiresAt) > Date.now()) {
+      return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-News-Cache": "HIT" } });
+    }
+    try {
+      const upstream = await fetch("https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us", {
+        headers: { "User-Agent": "AnimeNight/1.0 (+https://animenewsnetwork.com)", "Accept": "application/rss+xml, application/xml, text/xml" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!upstream.ok) throw new Error("News provider returned " + upstream.status);
+      const xml = await upstream.text();
+      const decode = value => String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+        .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_,n) => String.fromCodePoint(Number(n)))
+        .replace(/&#x([\da-f]+);/gi, (_,n) => String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
+      const value = (block, tag) => decode(block.match(new RegExp("<"+tag+"\\b[^>]*>([\\s\\S]*?)</"+tag+">","i"))?.[1] || "");
+      const articles = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0,30).map((match,index) => {
+        const block = match[1], title = value(block,"title"), link = value(block,"link"), description = value(block,"description"), date = value(block,"pubDate");
+        let safeUrl = "";
+        try { const u = new URL(link); if (u.protocol === "https:" && (u.hostname === "animenewsnetwork.com" || u.hostname.endsWith(".animenewsnetwork.com"))) safeUrl = u.href; } catch {}
+        return { id: value(block,"guid") || safeUrl || "ann-"+index, title, excerpt: description.slice(0,700), url: safeUrl, date, animeTitle: "Anime News Network" };
+      }).filter(item => item.title && item.url);
+      const payload = JSON.stringify({ success: true, articles });
+      await db.prepare("INSERT INTO catalog_api_cache (cache_key,response_json,expires_at,created_at) VALUES (?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET response_json=excluded.response_json,expires_at=excluded.expires_at,created_at=excluded.created_at")
+        .bind(cacheKey,payload,new Date(Date.now()+900000).toISOString(),now()).run();
+      return new Response(payload, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-News-Cache": "MISS" } });
+    } catch (error) {
+      if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-News-Cache": "STALE" } });
+      console.error("Anime Night news gateway error:", error);
+      return json({ success: false, articles: [], error: "External anime news is temporarily unavailable." }, 503);
+    }
+  }
 
   // Cached machine translation for API-sourced editorial/catalogue text.
   if (path === "/api/translate/status" && method === "GET") {
