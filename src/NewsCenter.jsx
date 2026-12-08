@@ -49,6 +49,8 @@ export function NewsCenter({ lang = "en", externalNews = [], busy = false, error
   </section>;
 }
 
+export default NewsCenter;
+
 export function StaffNewsManager() {
   const [title,setTitle] = useState("");
   const [summary,setSummary] = useState("");
