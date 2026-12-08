@@ -46,7 +46,7 @@ export function VideoFeed({ lang = "en" }) {
 }
 
 export function CreationsGallery({ account, lang = "en", onOpenAccount }) {
-  const fa = lang === "fa", t = words[fa ? "fa" : "en"];
+  const fa = lang === "fa", t = words[lang] || words.en;
   const [tab,setTab] = useState("gallery"), [items,setItems] = useState([]), [mine,setMine] = useState([]);
   const [title,setTitle] = useState(""), [description,setDescription] = useState(""), [category,setCategory] = useState("edit"), [file,setFile] = useState(null);
   const [busy,setBusy] = useState(false), [error,setError] = useState(""), [notice,setNotice] = useState("");
@@ -107,7 +107,7 @@ function PrivateMediaPreview({ item }) {
 }
 
 export function MediaAdminPanel({ lang = "en" }) {
-  const fa = lang === "fa", t = words[fa ? "fa" : "en"];
+  const fa = lang === "fa", t = words[lang] || words.en;
   const [pending,setPending] = useState([]), [sources,setSources] = useState([]);
   const [channelId,setChannelId] = useState(""), [channelTitle,setChannelTitle] = useState("");
   const [busy,setBusy] = useState(false), [error,setError] = useState("");
