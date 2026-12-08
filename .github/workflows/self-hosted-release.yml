@@ -25,12 +25,12 @@ jobs:
             IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#v}"
             MESSAGE="$(git log -1 --pretty=%s)"; BODY="$(git log -1 --pretty=%B)"
             if echo "$BODY" | grep -q 'BREAKING CHANGE' || echo "$MESSAGE" | grep -Eq '^[a-z]+(!):'; then VERSION="$((MAJOR+1)).0.0"
-            elif echo "$MESSAGE" | grep -Eq '^feat(\\([^)]*\\))?:'; then VERSION="${MAJOR}.$((MINOR+1)).0"
+            elif echo "$MESSAGE" | grep -Eq '^feat(\([^)]*\))?:'; then VERSION="${MAJOR}.$((MINOR+1)).0"
             else VERSION="${MAJOR}.${MINOR}.$((PATCH+1))"; fi
           fi
           TAG="v${VERSION}"
-          node -e "const fs=require('fs');const p=require('./package.json');p.version='${VERSION}';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')"
-          printf 'version=%s\\ntag=%s\\ncodename=%s\\n' "$VERSION" "$TAG" "$CODENAME" >> "$GITHUB_OUTPUT"
+          node -e "const fs=require('fs');const p=require('./package.json');p.version='${VERSION}';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          printf 'version=%s\ntag=%s\ncodename=%s\n' "$VERSION" "$TAG" "$CODENAME" >> "$GITHUB_OUTPUT"
       - name: Build and validate
         env: { VITE_API_BASE_URL: "." }
         run: |
@@ -43,7 +43,7 @@ jobs:
       - name: Create deployment package
         run: |
           mkdir -p release
-          printf 'Anime Night v%s — %s\\n' "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.codename }}" > RELEASE_INFO.txt
+          printf 'Anime Night v%s — %s\n' "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.codename }}" > RELEASE_INFO.txt
           zip -r "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" . -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" ".dev.vars" "release/*"
       - name: Publish GitHub Release
         env: { GH_TOKEN: ${{ github.token }} }
