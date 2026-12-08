@@ -9,19 +9,18 @@ export default function SocialHub({ account, lang = "en" }) {
   const [following,setFollowing] = useState([]), [selected,setSelected] = useState(null), [profile,setProfile] = useState(null);
   const [messages,setMessages] = useState([]), [draft,setDraft] = useState("");
   const [busy,setBusy] = useState(false), [error,setError] = useState("");
-  const t = useMemo(()=>fa?{
-    title:"ارتباط با کاربران",subtitle:"کاربران را پیدا کن، دنبال کن، پیام بده و اعلان‌ها را ببین.",
-    people:"کاربران",messages:"پیام‌ها",notifications:"اعلان‌ها",search:"جستجوی نام کاربری...",
-    follow:"دنبال کردن",following:"دنبال می‌کنی",open:"پیام دادن",send:"ارسال",empty:"موردی برای نمایش وجود ندارد.",
-    noChat:"یک کاربر را انتخاب کن تا گفت‌وگو شروع شود.",write:"پیامت را بنویس...",refresh:"به‌روزرسانی",
-    markAll:"خواندن همه",mention:"منشن",message:"پیام",followEvent:"دنبال‌کردن",unknown:"کاربر"
-  }:{
-    title:"Community connections",subtitle:"Discover people, follow them, send direct messages and manage notifications.",
-    people:"People",messages:"Messages",notifications:"Notifications",search:"Search usernames...",
-    follow:"Follow",following:"Following",open:"Message",send:"Send",empty:"Nothing to show yet.",
-    noChat:"Choose a user to start a conversation.",write:"Write a message...",refresh:"Refresh",
-    markAll:"Mark all read",mention:"Mention",message:"Message",followEvent:"Follow",unknown:"User"
-  },[fa]);
+  const words = {
+    en:{title:"Community connections",subtitle:"Discover people, follow them, send direct messages and manage notifications.",people:"People",messages:"Messages",notifications:"Notifications",search:"Search usernames...",follow:"Follow",following:"Following",open:"Message",send:"Send",empty:"Nothing to show yet.",noChat:"Choose a user to start a conversation.",write:"Write a message...",refresh:"Refresh",markAll:"Mark all read",mention:"Mention",message:"Message",followEvent:"Follow",unknown:"User"},
+    fa:{title:"ارتباط با کاربران",subtitle:"کاربران را پیدا کن، دنبال کن، پیام بده و اعلان‌ها را ببین.",people:"کاربران",messages:"پیام‌ها",notifications:"اعلان‌ها",search:"جستجوی نام کاربری...",follow:"دنبال کردن",following:"دنبال می‌کنی",open:"پیام دادن",send:"ارسال",empty:"موردی برای نمایش وجود ندارد.",noChat:"یک کاربر را انتخاب کن تا گفت‌وگو شروع شود.",write:"پیامت را بنویس...",refresh:"به‌روزرسانی",markAll:"خواندن همه",mention:"منشن",message:"پیام",followEvent:"دنبال‌کردن",unknown:"کاربر"},
+    ja:{title:"コミュニティ",subtitle:"ユーザーを見つけてフォローし、メッセージや通知を確認できます。",people:"ユーザー",messages:"メッセージ",notifications:"通知",search:"ユーザー名を検索…",follow:"フォロー",following:"フォロー中",open:"メッセージ",send:"送信",empty:"表示できる項目はありません。",noChat:"会話するユーザーを選択してください。",write:"メッセージを書く…",refresh:"更新",markAll:"すべて既読",mention:"メンション",message:"メッセージ",followEvent:"フォロー",unknown:"ユーザー"},
+    es:{title:"Conexiones de la comunidad",subtitle:"Encuentra personas, síguelas, envía mensajes y consulta notificaciones.",people:"Personas",messages:"Mensajes",notifications:"Notificaciones",search:"Buscar usuarios…",follow:"Seguir",following:"Siguiendo",open:"Mensaje",send:"Enviar",empty:"No hay nada que mostrar.",noChat:"Elige a alguien para iniciar una conversación.",write:"Escribe un mensaje…",refresh:"Actualizar",markAll:"Marcar todo como leído",mention:"Mención",message:"Mensaje",followEvent:"Seguir",unknown:"Usuario"},
+    fr:{title:"Liens communautaires",subtitle:"Découvrez des membres, suivez-les, envoyez des messages et consultez les notifications.",people:"Membres",messages:"Messages",notifications:"Notifications",search:"Rechercher des utilisateurs…",follow:"Suivre",following:"Abonné",open:"Message",send:"Envoyer",empty:"Rien à afficher.",noChat:"Choisissez un membre pour commencer une conversation.",write:"Écrire un message…",refresh:"Actualiser",markAll:"Tout marquer comme lu",mention:"Mention",message:"Message",followEvent:"Suivre",unknown:"Utilisateur"},
+    de:{title:"Community-Verbindungen",subtitle:"Finde Mitglieder, folge ihnen, sende Nachrichten und verwalte Benachrichtigungen.",people:"Mitglieder",messages:"Nachrichten",notifications:"Benachrichtigungen",search:"Benutzer suchen…",follow:"Folgen",following:"Folge ich",open:"Nachricht",send:"Senden",empty:"Noch nichts vorhanden.",noChat:"Wähle jemanden aus, um ein Gespräch zu beginnen.",write:"Nachricht schreiben…",refresh:"Aktualisieren",markAll:"Alle als gelesen markieren",mention:"Erwähnung",message:"Nachricht",followEvent:"Folgen",unknown:"Benutzer"},
+    pt:{title:"Conexões da comunidade",subtitle:"Encontre pessoas, siga usuários, envie mensagens e veja notificações.",people:"Pessoas",messages:"Mensagens",notifications:"Notificações",search:"Buscar usuários…",follow:"Seguir",following:"Seguindo",open:"Mensagem",send:"Enviar",empty:"Nada para mostrar.",noChat:"Escolha alguém para iniciar uma conversa.",write:"Escreva uma mensagem…",refresh:"Atualizar",markAll:"Marcar tudo como lido",mention:"Menção",message:"Mensagem",followEvent:"Seguir",unknown:"Usuário"},
+    ko:{title:"커뮤니티 연결",subtitle:"사용자를 찾고 팔로우하며 메시지와 알림을 확인하세요.",people:"사용자",messages:"메시지",notifications:"알림",search:"사용자 검색…",follow:"팔로우",following:"팔로잉",open:"메시지",send:"보내기",empty:"표시할 내용이 없습니다.",noChat:"대화를 시작할 사용자를 선택하세요.",write:"메시지 작성…",refresh:"새로고침",markAll:"모두 읽음 처리",mention:"멘션",message:"메시지",followEvent:"팔로우",unknown:"사용자"},
+    zh:{title:"社区互动",subtitle:"发现用户、关注他们、发送私信并查看通知。",people:"用户",messages:"私信",notifications:"通知",search:"搜索用户名…",follow:"关注",following:"已关注",open:"发消息",send:"发送",empty:"暂无内容。",noChat:"选择一位用户开始对话。",write:"输入消息…",refresh:"刷新",markAll:"全部标为已读",mention:"提及",message:"消息",followEvent:"关注",unknown:"用户"}
+  };
+  const t = words[lang] || words.en;
   async function loadUsers(){setBusy(true);setError("");try{const [u,f]=await Promise.all([socialApi.users(query),socialApi.following()]);setUsers(u.users||[]);setFollowing(f.users||[]);}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function loadNotifications(){setBusy(true);setError("");try{const r=await socialApi.notifications();setNotifications(r.notifications||[]);setUnread(r.unread||0);}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function loadMessages(user){if(!user)return;setSelected(user);setTab("messages");try{const r=await socialApi.messages(user.id);setMessages(r.messages||[]);}catch(e){setError(e.message);}}
