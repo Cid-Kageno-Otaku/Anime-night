@@ -123,13 +123,13 @@ function storageConfigured(env){return Boolean(env.STORAGE_ENDPOINT&&env.STORAGE
 async function s3ObjectRequest(env,method,key,body=null,contentType=""){
   const url=new URL(env.STORAGE_ENDPOINT),bucket=encodeURIComponent(env.STORAGE_BUCKET);
   const objectPath=String(key).split("/").map(encodeURIComponent).join("/");
-  url.pathname=`${url.pathname.replace(/\\/$/,"")}/${bucket}/${objectPath}`;
+  url.pathname=`${url.pathname.replace(/\/$/,"")}/${bucket}/${objectPath}`;
   const payload=body===null?new Uint8Array():body instanceof Uint8Array?body:new Uint8Array(body);
-  const payloadHash=await sha256Hex(payload),amzDate=new Date().toISOString().replace(/[:-]|\\.\\d{3}/g,""),dateStamp=amzDate.slice(0,8);
+  const payloadHash=await sha256Hex(payload),amzDate=new Date().toISOString().replace(/[:-]|\.\d{3}/g,""),dateStamp=amzDate.slice(0,8);
   const headers={"x-amz-content-sha256":payloadHash,"x-amz-date":amzDate};if(contentType)headers["content-type"]=contentType;
-  const names=Object.keys(headers).sort(),canonicalHeaders=`host:${url.host}\\n`+names.map(n=>`${n}:${headers[n].trim()}\\n`).join("");
-  const signedHeaders=["host",...names].sort().join(";"),canonicalRequest=[method,url.pathname,url.search.slice(1),canonicalHeaders,signedHeaders,payloadHash].join("\\n");
-  const region=env.STORAGE_REGION||"us-east-1",scope=`${dateStamp}/${region}/s3/aws4_request`,toSign=["AWS4-HMAC-SHA256",amzDate,scope,await sha256Hex(canonicalRequest)].join("\\n");
+  const names=Object.keys(headers).sort(),canonicalHeaders=`host:${url.host}\n`+names.map(n=>`${n}:${headers[n].trim()}\n`).join("");
+  const signedHeaders=["host",...names].sort().join(";"),canonicalRequest=[method,url.pathname,url.search.slice(1),canonicalHeaders,signedHeaders,payloadHash].join("\n");
+  const region=env.STORAGE_REGION||"us-east-1",scope=`${dateStamp}/${region}/s3/aws4_request`,toSign=["AWS4-HMAC-SHA256",amzDate,scope,await sha256Hex(canonicalRequest)].join("\n");
   const kd=await hmac(encoder.encode("AWS4"+env.STORAGE_SECRET_KEY),dateStamp),kr=await hmac(kd,region),ks=await hmac(await hmac(kr,"s3"),"aws4_request");
   const signingKey=await crypto.subtle.importKey("raw",ks,{name:"HMAC",hash:"SHA-256"},false,["sign"]),signature=hex(await crypto.subtle.sign("HMAC",signingKey,encoder.encode(toSign)));
   headers.Authorization=`AWS4-HMAC-SHA256 Credential=${env.STORAGE_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
@@ -278,13 +278,13 @@ async function handleApi(request, env) {
   }
 
   if(path==="/api/internal/email/dispatch"&&method==="POST"){
-    const supplied=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");
+    const supplied=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
     if(!env.INTERNAL_API_TOKEN||supplied!==env.INTERNAL_API_TOKEN)return json({error:"Forbidden"},403);
     if(!env.MAILER_URL||!env.MAILER_TOKEN)return json({error:"Email delivery is not configured"},503);
     const q=await db.prepare("SELECT id,to_email AS toEmail,subject,text_body AS textBody,attempts FROM email_outbox WHERE status IN ('queued','retry') AND (next_attempt_at IS NULL OR next_attempt_at<=?) ORDER BY created_at ASC LIMIT 10").bind(now()).all();
     let sent=0,retried=0,failed=0;
     for(const mail of q.results){try{
-      const r=await fetch(`${env.MAILER_URL.replace(/\\/$/,"")}/send`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${env.MAILER_TOKEN}`},body:JSON.stringify({to:mail.toEmail,subject:mail.subject,text:mail.textBody})});
+      const r=await fetch(`${env.MAILER_URL.replace(/\/$/,"")}/send`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${env.MAILER_TOKEN}`},body:JSON.stringify({to:mail.toEmail,subject:mail.subject,text:mail.textBody})});
       if(!r.ok)throw Error(`Mailer returned HTTP ${r.status}`);
       await db.prepare("UPDATE email_outbox SET status='sent',sent_at=?,last_error=NULL WHERE id=?").bind(now(),mail.id).run();sent++;
     }catch(e){const attempts=Number(mail.attempts||0)+1,terminal=attempts>=8,delay=Math.min(3600,30*2**Math.min(attempts-1,7));
