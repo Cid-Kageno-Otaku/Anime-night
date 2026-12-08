@@ -5,8 +5,8 @@ import {
   Globe2, ArrowUpRight, RefreshCw, Filter, Bookmark, ExternalLink, MoonStar, Clapperboard, Images
 } from "lucide-react";
 import Community, { AnimeComments } from "./Community";
-import { getHomeData, searchAnime, searchCharacters, getAnimeByGenre, getAnimeDetail, getJikanNews, getTopJikan } from "./api";
-import { communityApi, getCommunityIdentity, getStoredAccount, migrateLegacyCommunity, refreshAccount } from "./communityApi";
+import { getHomeData, searchAnime, searchCharacters, getAnimeByGenre, getAnimeDetail } from "./api";
+import { apiRequest, communityApi, getCommunityIdentity, getStoredAccount, migrateLegacyCommunity, refreshAccount } from "./communityApi";
 import AccountModal from "./AccountModal";
 import { UserPanel, AdminPanel } from "./ControlPanels";
 import { VideoFeed, CreationsGallery } from "./MediaHub";
@@ -169,14 +169,9 @@ export default function App() {
     if ((newsLoaded && !force) || newsBusy) return;
     setNewsBusy(true);
     try {
-      const top = await getTopJikan();
-      const candidates = top.slice(0, 5);
-      const batches = await Promise.all(candidates.map(async a => {
-        try { return (await getJikanNews(a.mal_id)).map(n => ({...n, animeTitle:a.title, animeImage:a.images?.jpg?.image_url})); }
-        catch { return []; }
-      }));
-      const merged = batches.flat().sort((a,b) => new Date(b.date)-new Date(a.date)).slice(0, 18);
-      setNewsOriginal(merged); setNewsLoaded(true);
+      const result = await apiRequest("/news/world");
+      setNewsOriginal(Array.isArray(result.articles) ? result.articles : []);
+      setNewsLoaded(true);
     } catch (e) { setError(e.message); }
     finally { setNewsBusy(false); }
   }
