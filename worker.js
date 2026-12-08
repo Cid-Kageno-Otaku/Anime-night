@@ -98,6 +98,8 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS translation_cache (
     cache_key TEXT NOT NULL, target_language TEXT NOT NULL, translated_text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (cache_key, target_language)
   )`,
+  `CREATE TABLE IF NOT EXISTS translation_rate_limits (client_hash TEXT PRIMARY KEY, window_start INTEGER, request_count INTEGER DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS catalog_api_cache (cache_key TEXT PRIMARY KEY, response_json TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS staff_news (
     id TEXT PRIMARY KEY, author_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT DEFAULT '', body TEXT NOT NULL,
     cover_image_url TEXT DEFAULT '', source_url TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'published',
@@ -180,12 +182,19 @@ async function passwordHash(password, saltValue) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS }, key, 256);
   return ["pbkdf2", PASSWORD_ITERATIONS, toBase64Url(salt), toBase64Url(bits)].join("$");
 }
+function constantTimeEqual(a, b) {
+  const left = new Uint8Array(a), right = new Uint8Array(b);
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
+  return diff === 0;
+}
 async function verifyPassword(password, stored) {
   const [scheme, iterations, salt, expected] = String(stored || "").split("$");
   if (scheme !== "pbkdf2" || Number(iterations) !== PASSWORD_ITERATIONS || !salt || !expected) return false;
   try {
     const actualHash = (await passwordHash(password, salt)).split("$")[3];
-    return crypto.subtle.timingSafeEqual(fromBase64Url(actualHash), fromBase64Url(expected));
+    return constantTimeEqual(fromBase64Url(actualHash), fromBase64Url(expected));
   } catch {
     return false;
   }
@@ -281,6 +290,46 @@ async function handleApi(request, env) {
   await setup(db);
 
   const authUser = await getAuthUser(request, db);
+  // Server-side AniList gateway: users never need a direct connection to AniList.
+  if (path === "/api/catalog/anilist" && method === "POST") {
+    const data = await bodyOf(request);
+    if (!validText(data?.query, 30000)) return json({ errors: [{ message: "Invalid GraphQL query" }] }, 400);
+    const variables = data.variables && typeof data.variables === "object" ? data.variables : {};
+    const cacheKey = await sha256Hex(JSON.stringify({ query: data.query, variables }));
+    const detailQuery = /Media\\s*\\(\\s*id\\s*:/i.test(data.query);
+    const searchQuery = /search\\s*:/i.test(data.query);
+    const ttlMs = detailQuery ? 86400000 : searchQuery ? 300000 : 3600000;
+    const cached = await db.prepare("SELECT response_json AS responseJson, expires_at AS expiresAt FROM catalog_api_cache WHERE cache_key=?").bind(cacheKey).first();
+    if (cached && Date.parse(cached.expiresAt) > Date.now()) {
+      return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "HIT" } });
+    }
+    try {
+      const upstream = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "AnimeNight/1.0" },
+        body: JSON.stringify({ query: data.query, variables }),
+        signal: AbortSignal.timeout(15000)
+      });
+      const payload = await upstream.text();
+      if (!upstream.ok) {
+        if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-Catalog-Cache": "STALE" } });
+        return json({ errors: [{ message: upstream.status === 429 ? "Anime catalogue is temporarily rate-limited. Please retry shortly." : "Anime catalogue provider is temporarily unavailable." }] }, 503);
+      }
+      let parsed;
+      try { parsed = JSON.parse(payload); } catch { return json({ errors: [{ message: "Invalid response from anime catalogue." }] }, 502); }
+      if (!parsed.errors?.length && parsed.data) {
+        await db.prepare("INSERT INTO catalog_api_cache (cache_key,response_json,expires_at,created_at) VALUES (?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET response_json=excluded.response_json,expires_at=excluded.expires_at,created_at=excluded.created_at")
+          .bind(cacheKey, payload, new Date(Date.now()+ttlMs).toISOString(), now()).run();
+      }
+      return new Response(payload, { status: upstream.status, headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "MISS" } });
+    } catch (error) {
+      if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-Catalog-Cache": "STALE" } });
+      console.error("AniList gateway error:", error);
+      return json({ errors: [{ message: "Anime catalogue is unreachable from the server right now." }] }, 503);
+    }
+  }
+
+
   if (authUser?.status === "suspended" && path !== "/api/auth/logout") {
     return json({ error: "This account has been suspended. Contact an administrator." }, 403);
   }
@@ -1313,6 +1362,47 @@ async function handleApi(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+
+    if (url.pathname === "/api/catalog/image" && request.method === "GET") {
+      try {
+        const raw = url.searchParams.get("url") || "";
+        const imageUrl = new URL(raw);
+        if (imageUrl.protocol !== "https:" || !(imageUrl.hostname === "anilist.co" || imageUrl.hostname.endsWith(".anilist.co"))) {
+          return new Response("Invalid image source", { status: 400 });
+        }
+        const cacheKey = "catalog-images/" + await sha256Hex(imageUrl.href);
+        if (storageConfigured(env) || env.MEDIA) {
+          const cachedImage = await mediaGet(env, cacheKey);
+          if (cachedImage) {
+            const headers = new Headers(corsHeaders);
+            headers.set("Content-Type", cachedImage.headers?.get("content-type") || "image/jpeg");
+            headers.set("Cache-Control", "public, max-age=604800, immutable");
+            headers.set("X-Image-Cache", "HIT");
+            headers.set("X-Content-Type-Options", "nosniff");
+            return new Response(cachedImage.body, { headers });
+          }
+        }
+        const upstream = await fetch(imageUrl, { headers: { "User-Agent": "AnimeNight/1.0", "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5" }, signal: AbortSignal.timeout(15000) });
+        if (!upstream.ok) return new Response("Image provider unavailable", { status: 502 });
+        const type = (upstream.headers.get("content-type") || "").split(";")[0].toLowerCase();
+        if (!["image/jpeg","image/png","image/webp","image/gif"].includes(type)) return new Response("Unsupported image type", { status: 415 });
+        const bytes = await upstream.arrayBuffer();
+        if (bytes.byteLength > 12 * 1024 * 1024) return new Response("Image too large", { status: 413 });
+        if (storageConfigured(env) || env.MEDIA) {
+          try { await mediaPut(env, cacheKey, new Response(bytes).body, type); } catch (e) { console.warn("Image cache write failed:", e?.message); }
+        }
+        const headers = new Headers(corsHeaders);
+        headers.set("Content-Type", type);
+        headers.set("Cache-Control", "public, max-age=86400");
+        headers.set("X-Image-Cache", "MISS");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new Response(bytes, { headers });
+      } catch (error) {
+        console.error("Anime Night image proxy error:", error);
+        return new Response("Image provider unavailable", { status: 502 });
+      }
+    }
 
     if (url.pathname.startsWith("/media/")) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
