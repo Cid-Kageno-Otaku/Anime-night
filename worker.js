@@ -1414,7 +1414,7 @@ export default {
       try {
         const raw = url.searchParams.get("url") || "";
         const imageUrl = new URL(raw);
-        if (imageUrl.protocol !== "https:" || !(imageUrl.hostname === "anilist.co" || imageUrl.hostname.endsWith(".anilist.co"))) {
+        if (imageUrl.protocol !== "https:" || !/^s\\d+\\.anilist\\.co$/i.test(imageUrl.hostname)) {
           return new Response("Invalid image source", { status: 400 });
         }
         const cacheKey = "catalog-images/" + await sha256Hex(imageUrl.href);
