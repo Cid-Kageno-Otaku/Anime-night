@@ -306,14 +306,23 @@ async function handleApi(request, env) {
     }
     await db.prepare("DELETE FROM catalog_api_cache WHERE expires_at < ?").bind(new Date(Date.now()-86400000).toISOString()).run();
     const sourceIp=request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || request.headers.get("CF-Connecting-IP") || "unknown";
-    const rateKey=await sha256Hex("catalog:"+sourceIp),windowStart=Math.floor(Date.now()/60000);
-    const rate=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(rateKey).first();
-    if(rate?.windowStart===windowStart && Number(rate.requestCount)>=80) {
+    const windowStart=Math.floor(Date.now()/60000);
+    const globalRateKey=await sha256Hex("catalog:global");
+    const clientRateKey=await sha256Hex("catalog:client:"+sourceIp);
+    const [globalRate,clientRate]=await Promise.all([
+      db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(globalRateKey).first(),
+      db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(clientRateKey).first()
+    ]);
+    if((globalRate?.windowStart===windowStart && Number(globalRate.requestCount)>=25) ||
+       (clientRate?.windowStart===windowStart && Number(clientRate.requestCount)>=10)) {
       if(cached)return new Response(cached.responseJson,{headers:{"Content-Type":"application/json; charset=utf-8",...corsHeaders,"Cache-Control":"public, max-age=30","X-Catalog-Cache":"STALE"}});
       return json({errors:[{message:"The shared anime catalogue is busy. Please retry in a minute."}]},429);
     }
-    await db.prepare("INSERT INTO translation_rate_limits (client_hash,window_start,request_count) VALUES (?,?,1) ON CONFLICT(client_hash) DO UPDATE SET window_start=excluded.window_start,request_count=CASE WHEN translation_rate_limits.window_start=excluded.window_start THEN translation_rate_limits.request_count+1 ELSE 1 END")
-      .bind(rateKey,windowStart).run();
+    const upsertRate="INSERT INTO translation_rate_limits (client_hash,window_start,request_count) VALUES (?,?,1) ON CONFLICT(client_hash) DO UPDATE SET window_start=excluded.window_start,request_count=CASE WHEN translation_rate_limits.window_start=excluded.window_start THEN translation_rate_limits.request_count+1 ELSE 1 END";
+    await Promise.all([
+      db.prepare(upsertRate).bind(globalRateKey,windowStart).run(),
+      db.prepare(upsertRate).bind(clientRateKey,windowStart).run()
+    ]);
     try {
       const upstream = await fetch("https://graphql.anilist.co", {
         method: "POST",
