@@ -96,7 +96,7 @@ const schema = [
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS translation_cache (
-    cache_key TEXT PRIMARY KEY, target_language TEXT NOT NULL, translated_text TEXT NOT NULL, created_at TEXT NOT NULL
+    cache_key TEXT NOT NULL, target_language TEXT NOT NULL, translated_text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (cache_key, target_language)
   )`,
   `CREATE TABLE IF NOT EXISTS staff_news (
     id TEXT PRIMARY KEY, author_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT DEFAULT '', body TEXT NOT NULL,
