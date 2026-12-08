@@ -79,49 +79,32 @@ export async function translateTexts(texts, target) {
 
 export async function translateAnimeItems(items, lang) {
   if (!Array.isArray(items) || !items.length || lang === "en") return items;
-  const targets = [], groups = [];
-  const splitText = value => {
-    const parts=[]; let rest=value;
-    while(rest.length>3800) {
-      let cut=rest.lastIndexOf(" ",3800);
-      if(cut<1800)cut=3800;
-      parts.push(rest.slice(0,cut+1));rest=rest.slice(cut+1);
-    }
-    if(rest)parts.push(rest);
-    return parts;
+  const targets=[],groups=[];
+  const splitText=value=>{
+    const parts=[];let rest=value;
+    while(rest.length>3800){let cut=rest.lastIndexOf(" ",3800);if(cut<1800)cut=3800;parts.push(rest.slice(0,cut+1));rest=rest.slice(cut+1);}
+    if(rest)parts.push(rest);return parts;
   };
-  for (const item of items) {
-    const protectedNames = new Set([
+  for(const item of items){
+    const protectedNames=new Set([
       item?.animeTitle,item?.title?.english,item?.title?.romaji,item?.title?.native,
       item?.name?.full,item?.name?.native,
-      ...(item?.characters?.edges || []).flatMap(edge => [edge?.node?.name?.full,edge?.node?.name?.native]),
-      ...(item?.studios?.nodes || []).map(studio => studio?.name)
-    ].filter(value => typeof value === "string" && value.trim().length > 1));
-    const protect = value => {
+      ...(item?.characters?.edges||[]).flatMap(edge=>[edge?.node?.name?.full,edge?.node?.name?.native]),
+      ...(item?.studios?.nodes||[]).map(studio=>studio?.name)
+    ].filter(value=>typeof value==="string"&&value.trim().length>1));
+    const protect=value=>{
       let output=value;const replacements=[];let index=0;
-      for(const name of [...protectedNames].sort((a,b)=>b.length-a.length)) {
+      for(const name of [...protectedNames].sort((a,b)=>b.length-a.length)){
         const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),pattern=new RegExp(escaped,"gi");
-        if(pattern.test(output)) {
-          pattern.lastIndex=0;
-          const token="ZZZANIMENIGHTKEEP"+index+++"ZZZ";
-          output=output.replace(pattern,token);replacements.push([token,name]);
-        }
+        if(pattern.test(output)){pattern.lastIndex=0;const token="ZZZANIMENIGHTKEEP"+index+++"ZZZ";output=output.replace(pattern,token);replacements.push([token,name]);}
       }
-      return translated=>replacements.reduce((text,[token,name])=>text.split(token).join(name),translated);
+      return {value:output,restore:translated=>replacements.reduce((text,[token,name])=>text.split(token).join(name),translated)};
     };
     const add=(obj,key)=>{
       const value=obj?.[key];
-      if(typeof value==="string"&&value.trim()) {
-        const restore=protect(value),parts=splitText(value.replace(/$^/,""));
-        // Apply the same protected-name substitutions before splitting.
-        let protectedValue=value;
-        for(const [name,index] of [...protectedNames].sort((a,b)=>b.length-a.length).map((name,index)=>[name,index])) {
-          const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-          protectedValue=protectedValue.replace(new RegExp(escaped,"gi"),"ZZZANIMENIGHTKEEP"+index+"ZZZ");
-        }
-        const chunks=splitText(protectedValue);
-        groups.push({obj,key,chunks,restore});
-        targets.push(...chunks);
+      if(typeof value==="string"&&value.trim()){
+        const protectedText=protect(value),chunks=splitText(protectedText.value);
+        groups.push({obj,key,chunks,restore:protectedText.restore});targets.push(...chunks);
       }
     };
     add(item,"description");add(item,"excerpt");add(item,"titleText");
@@ -132,10 +115,7 @@ export async function translateAnimeItems(items, lang) {
   }
   if(!targets.length)return items;
   const translated=await translateTexts(targets,lang);let cursor=0;
-  for(const group of groups) {
-    const parts=translated.slice(cursor,cursor+group.chunks.length);cursor+=group.chunks.length;
-    group.obj[group.key]=group.restore(parts.join(""));
-  }
+  for(const group of groups){const parts=translated.slice(cursor,cursor+group.chunks.length);cursor+=group.chunks.length;group.obj[group.key]=group.restore(parts.join(""));}
   return items;
 }
 
