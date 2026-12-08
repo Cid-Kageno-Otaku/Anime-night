@@ -79,52 +79,63 @@ export async function translateTexts(texts, target) {
 
 export async function translateAnimeItems(items, lang) {
   if (!Array.isArray(items) || !items.length || lang === "en") return items;
-  const targets = [], refs = [], restorers = [];
+  const targets = [], groups = [];
+  const splitText = value => {
+    const parts=[]; let rest=value;
+    while(rest.length>3800) {
+      let cut=rest.lastIndexOf(" ",3800);
+      if(cut<1800)cut=3800;
+      parts.push(rest.slice(0,cut+1));rest=rest.slice(cut+1);
+    }
+    if(rest)parts.push(rest);
+    return parts;
+  };
   for (const item of items) {
     const protectedNames = new Set([
-      item?.animeTitle,
-      item?.title?.english,
-      item?.title?.romaji,
-      item?.title?.native,
-      item?.name?.full,
-      item?.name?.native,
-      ...(item?.characters?.edges || []).flatMap(edge => [edge?.node?.name?.full, edge?.node?.name?.native]),
+      item?.animeTitle,item?.title?.english,item?.title?.romaji,item?.title?.native,
+      item?.name?.full,item?.name?.native,
+      ...(item?.characters?.edges || []).flatMap(edge => [edge?.node?.name?.full,edge?.node?.name?.native]),
       ...(item?.studios?.nodes || []).map(studio => studio?.name)
     ].filter(value => typeof value === "string" && value.trim().length > 1));
     const protect = value => {
-      let output = value;
-      const replacements = [];
-      let index = 0;
-      for (const name of [...protectedNames].sort((a,b)=>b.length-a.length)) {
-        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const pattern = new RegExp(escaped, "gi");
-        if (pattern.test(output)) {
-          pattern.lastIndex = 0;
-          const token = "ZZZANIMENIGHTKEEP" + index++ + "ZZZ";
-          output = output.replace(pattern, token);
-          replacements.push([token,name]);
+      let output=value;const replacements=[];let index=0;
+      for(const name of [...protectedNames].sort((a,b)=>b.length-a.length)) {
+        const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),pattern=new RegExp(escaped,"gi");
+        if(pattern.test(output)) {
+          pattern.lastIndex=0;
+          const token="ZZZANIMENIGHTKEEP"+index+++"ZZZ";
+          output=output.replace(pattern,token);replacements.push([token,name]);
         }
       }
-      return { value: output, restore: translated => replacements.reduce((text,[token,name])=>text.split(token).join(name),translated) };
+      return translated=>replacements.reduce((text,[token,name])=>text.split(token).join(name),translated);
     };
-    const add = (obj,key) => {
+    const add=(obj,key)=>{
       const value=obj?.[key];
       if(typeof value==="string"&&value.trim()) {
-        const protectedValue=protect(value.slice(0,4000));
-        refs.push([obj,key]);targets.push(protectedValue.value);restorers.push(protectedValue.restore);
+        const restore=protect(value),parts=splitText(value.replace(/$^/,""));
+        // Apply the same protected-name substitutions before splitting.
+        let protectedValue=value;
+        for(const [name,index] of [...protectedNames].sort((a,b)=>b.length-a.length).map((name,index)=>[name,index])) {
+          const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+          protectedValue=protectedValue.replace(new RegExp(escaped,"gi"),"ZZZANIMENIGHTKEEP"+index+"ZZZ");
+        }
+        const chunks=splitText(protectedValue);
+        groups.push({obj,key,chunks,restore});
+        targets.push(...chunks);
       }
     };
-    add(item,"description");
-    add(item,"excerpt");
-    add(item,"titleText");
-    if(typeof item?.title==="string") add(item,"title");
-    if(Array.isArray(item?.genres)) item.genres.forEach((value,index)=>{
-      if(typeof value==="string"&&value.trim()){refs.push([item.genres,index]);targets.push(value);restorers.push(value=>value);}
+    add(item,"description");add(item,"excerpt");add(item,"titleText");
+    if(typeof item?.title==="string")add(item,"title");
+    if(Array.isArray(item?.genres))item.genres.forEach((value,index)=>{
+      if(typeof value==="string"&&value.trim()){groups.push({obj:item.genres,key:index,chunks:[value],restore:text=>text});targets.push(value);}
     });
   }
-  if (!targets.length) return items;
-  const translated = await translateTexts(targets, lang);
-  translated.forEach((value,i)=>{refs[i][0][refs[i][1]]=restorers[i](value);});
+  if(!targets.length)return items;
+  const translated=await translateTexts(targets,lang);let cursor=0;
+  for(const group of groups) {
+    const parts=translated.slice(cursor,cursor+group.chunks.length);cursor+=group.chunks.length;
+    group.obj[group.key]=group.restore(parts.join(""));
+  }
   return items;
 }
 
