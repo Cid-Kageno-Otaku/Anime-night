@@ -11,12 +11,12 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader("Content-Type","application/json; charset=utf-8");
  if(req.method==="GET"&&req.url==="/health"){res.writeHead(200);res.end(JSON.stringify({ok:true,smtpConfigured:Boolean(host&&from)}));return;}
  if(req.method!=="POST"||req.url!=="/send"){res.writeHead(404);res.end(JSON.stringify({error:"Not found"}));return;}
- if(!authorized(String(req.headers.authorization||"").replace(/^Bearer\\s+/i,""))){res.writeHead(403);res.end(JSON.stringify({error:"Forbidden"}));return;}
+ if(!authorized(String(req.headers.authorization||"").replace(/^Bearer\s+/i,""))){res.writeHead(403);res.end(JSON.stringify({error:"Forbidden"}));return;}
  let raw="";for await(const c of req){raw+=c;if(raw.length>65536){res.writeHead(413);res.end(JSON.stringify({error:"Payload too large"}));return;}}
  try{
   const m=JSON.parse(raw||"{}");
   if(!host||!from)throw Error("SMTP_HOST and MAIL_FROM must be configured");
-  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(m.to||"")))throw Error("Invalid recipient");
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(m.to||"")))throw Error("Invalid recipient");
   if(!String(m.subject||"").trim()||String(m.subject).length>180)throw Error("Invalid subject");
   if(typeof m.text!=="string"||!m.text.trim()||m.text.length>20000)throw Error("Invalid body");
   const result=await transport.sendMail({from,to:m.to,subject:m.subject,text:m.text});
