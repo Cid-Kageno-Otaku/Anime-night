@@ -105,25 +105,74 @@ restore(){
   docker compose up -d
   echo "Restore completed."
 }
+release_catalog(){
+  python3 - "$ROOT/release-catalog.json" <<'PY'
+import json,sys
+items=json.load(open(sys.argv[1],encoding="utf-8")).get("releases",[])
+if not items: raise SystemExit("No releases configured in release-catalog.json")
+for i,r in enumerate(items,1): print(f"{i}) {r.get('version','?')} — {r.get('name','')} [{r.get('channel','stable')}]\n   {r.get('url','')}")
+PY
+}
 update_release(){
-  echo "Creating a safety backup before update..."
-  backup
-  local url tmp
-  url="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a["name"].endswith("-self-hosted.zip")), ""))')"
-  [[ -n "$url" ]] || fail "Could not locate the latest self-hosted release."
+  [[ -f "$ROOT/release-catalog.json" ]] || fail "release-catalog.json is missing."
+  release_catalog
+  read -rp "Select release number (or M for manual URL): " selection
+  local version url checksum tmp ziproot entry
+  if [[ "$selection" =~ ^[Mm]$ ]]; then
+    read -rp "HTTPS ZIP release URL: " url
+    read -rp "Version label: " version
+    read -rp "Expected SHA-256 (optional but recommended): " checksum
+  else
+    [[ "$selection" =~ ^[0-9]+$ ]] || fail "Invalid release selection."
+    entry="$(python3 - "$ROOT/release-catalog.json" "$selection" <<'PY'
+import json,sys
+items=json.load(open(sys.argv[1],encoding="utf-8")).get("releases",[])
+i=int(sys.argv[2])-1
+if i<0 or i>=len(items): raise SystemExit(2)
+r=items[i]; print(r.get("version","")+"\t"+r.get("url","")+"\t"+r.get("sha256",""))
+PY
+)" || fail "Selected release does not exist."
+    IFS=$'\t' read -r version url checksum <<< "$entry"
+  fi
+  [[ "$url" == https://* ]] || fail "Only HTTPS release URLs are accepted."
+  [[ -n "$version" ]] || fail "Release version is required."
   tmp="$(mktemp -d)"
-  curl -fL "$url" -o "$tmp/release.zip"
+  trap 'rm -rf "$tmp"' RETURN
+  curl --fail --location --proto '=https' --tlsv1.2 "$url" -o "$tmp/release.zip"
+  if [[ -n "$checksum" ]]; then
+    [[ "$checksum" =~ ^[A-Fa-f0-9]{64}$ ]] || fail "Invalid SHA-256 in release catalog."
+    echo "$checksum  $tmp/release.zip" | sha256sum --check --status || fail "Release SHA-256 mismatch; refusing installation."
+  fi
   unzip -q "$tmp/release.zip" -d "$tmp/unpacked"
-  cp "$ENV_FILE" "$tmp/env.keep"
-  cp "$tmp/env.keep" "$tmp/unpacked/.env"
-  cp "$AUTH_FILE" "$tmp/unpacked/.launcher-auth"
-  cp -a "$BACKUP_DIR" "$tmp/unpacked/backups"
-  find "$ROOT" -mindepth 1 -maxdepth 1 ! -name '.env' ! -name '.launcher-auth' ! -name 'backups' -exec rm -rf {} +
-  cp -a "$tmp/unpacked/." "$ROOT/"
+  ziproot="$(find "$tmp/unpacked" -name compose.yaml -type f -print -quit)"
+  [[ -n "$ziproot" ]] || fail "ZIP is missing compose.yaml."
+  ziproot="$(dirname "$ziproot")"
+  [[ -f "$ziproot/Dockerfile" && -f "$ziproot/launcher.sh" ]] || fail "Release package is incomplete."
+  echo "Selected release: $version"
+  read -rp "Type INSTALL to continue: " confirm
+  [[ "$confirm" == "INSTALL" ]] || { echo "Cancelled."; return 0; }
+  if docker compose ps -q anime-night | grep -q .; then backup; fi
+  mkdir -p "$tmp/rollback"
+  cp -a "$ROOT/." "$tmp/rollback/"
+  cp "$ENV_FILE" "$tmp/env.keep"; cp "$AUTH_FILE" "$tmp/auth.keep"
+  cp -a "$BACKUP_DIR" "$tmp/backups.keep"
+  find "$ROOT" -mindepth 1 -maxdepth 1 ! -name '.env' ! -name '.launcher-auth' ! -name 'backups' ! -name 'release-catalog.json' -exec rm -rf {} +
+  cp -a "$ziproot/." "$ROOT/"
+  cp "$tmp/env.keep" "$ENV_FILE"; cp "$tmp/auth.keep" "$AUTH_FILE"
+  cp -a "$tmp/backups.keep/." "$BACKUP_DIR/"
+  printf '%s\n' "$version" > "$ROOT/INSTALLED_VERSION"
   chmod 600 "$ENV_FILE" "$AUTH_FILE"
-  docker compose up -d --build
-  rm -rf "$tmp"
-  echo "Update installed. Persistent Docker volumes were kept."
+  if ! docker compose up -d --build; then
+    echo "Update failed. Rolling back application files..."
+    docker compose down || true
+    find "$ROOT" -mindepth 1 -maxdepth 1 ! -name '.env' ! -name '.launcher-auth' ! -name 'backups' ! -name 'release-catalog.json' -exec rm -rf {} +
+    cp -a "$tmp/rollback/." "$ROOT/"
+    cp "$tmp/env.keep" "$ENV_FILE"; cp "$tmp/auth.keep" "$AUTH_FILE"
+    docker compose up -d --build || true
+    fail "Update failed; previous application files were restored."
+  fi
+  echo "Installed Anime Moon Night $version."
+  trap - RETURN; rm -rf "$tmp"
 }
 logs(){ docker compose logs --tail=150 -f anime-night mailer email-dispatcher caddy; }
 menu(){
@@ -133,12 +182,13 @@ menu(){
     echo "1) Start services"
     echo "2) Stop services"
     echo "3) Restart services"
-    echo "4) Update to latest release (automatic backup first)"
+    echo "4) Install/update a release from the version catalog"
     echo "5) Create backup"
     echo "6) Restore backup"
     echo "7) View live logs"
     echo "8) Status and resource usage"
     echo "9) Edit private configuration (.env)"
+    echo "10) Edit release links and versions (release-catalog.json)"
     echo "0) Exit"
     read -rp "Choose: " choice
     case "$choice" in
@@ -151,6 +201,7 @@ menu(){
       7) logs ;;
       8) docker compose ps; docker stats --no-stream ;;
       9) ${EDITOR:-vi} "$ENV_FILE"; chmod 600 "$ENV_FILE"; docker compose up -d ;;
+      10) ${EDITOR:-vi} "$ROOT/release-catalog.json"; python3 -m json.tool "$ROOT/release-catalog.json" >/dev/null || echo "Invalid JSON; fix catalog before updating." ;;
       0) exit 0 ;;
       *) echo "Invalid option." ;;
     esac
