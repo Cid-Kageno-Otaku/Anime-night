@@ -108,7 +108,7 @@ export async function translateAnimeItems(items, lang) {
         groups.push({obj,key,chunks,restore:protectedText.restore});targets.push(...chunks);
       }
     };
-    add(item,"description");add(item,"excerpt");add(item,"titleText");
+    add(item,"description");add(item,"excerpt");add(item,"summary");add(item,"body");add(item,"titleText");
     if(typeof item?.title==="string")add(item,"title");
     if(Array.isArray(item?.genres))item.genres.forEach((value,index)=>{
       if(typeof value==="string"&&value.trim()){groups.push({obj:item.genres,key:index,chunks:[value],restore:text=>text});targets.push(value);}
