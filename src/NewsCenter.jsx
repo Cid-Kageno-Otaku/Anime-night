@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Newspaper, ExternalLink, RefreshCw, PenLine, Send, Trash2 } from "lucide-react";
 import { apiRequest } from "./communityApi";
-import { translateTexts, getUiLanguage } from "./i18n";
+import { translateTexts, getUiLanguage, localize } from "./i18n";
 
 export function NewsCenter({ lang = "en", externalNews = [], busy = false, error = "", onRetry }) {
   const t = getUiLanguage(lang);
@@ -51,7 +51,8 @@ export function NewsCenter({ lang = "en", externalNews = [], busy = false, error
 
 export default NewsCenter;
 
-export function StaffNewsManager() {
+export function StaffNewsManager({ lang = "en" }) {
+  const L = (fa,en) => localize(lang,fa,en);
   const [title,setTitle] = useState("");
   const [summary,setSummary] = useState("");
   const [body,setBody] = useState("");
@@ -71,8 +72,8 @@ export function StaffNewsManager() {
     try {
       await apiRequest("/staff-news",{method:"POST",body:{title,summary,body,coverImageUrl,sourceUrl}});
       setTitle("");setSummary("");setBody("");setCoverImageUrl("");setSourceUrl("");
-      setMessage("Article published.");await load();
-    } catch(e) { setError(e.message || "Could not publish article."); }
+      setMessage(L("مقاله منتشر شد.","Article published."));await load();
+    } catch(e) { setError(e.message || L("انتشار مقاله ناموفق بود.","Could not publish article.")); }
     finally { setBusy(false); }
   }
   async function remove(id) {
@@ -83,14 +84,14 @@ export function StaffNewsManager() {
   return <section className="control-card staff-news-manager">
     <div className="control-card-heading"><h3>Staff & community articles</h3><span className="control-muted">Published immediately · staff roles only</span></div>
     <form className="staff-news-form" onSubmit={publish}>
-      <label>Headline<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={160} required placeholder="Article headline"/></label>
-      <label>Short summary<textarea value={summary} onChange={e=>setSummary(e.target.value)} maxLength={500} rows={2} placeholder="A short introduction"/></label>
-      <label>Article body<textarea value={body} onChange={e=>setBody(e.target.value)} maxLength={15000} rows={7} required placeholder="Write the article…"/></label>
+      <label>Headline<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={160} required placeholder=L("عنوان مقاله","Article headline")/></label>
+      <label>Short summary<textarea value={summary} onChange={e=>setSummary(e.target.value)} maxLength={500} rows={2} placeholder=L("مقدمه کوتاه","A short introduction")/></label>
+      <label>Article body<textarea value={body} onChange={e=>setBody(e.target.value)} maxLength={15000} rows={7} required placeholder=L("متن مقاله را بنویس…","Write the article…")/></label>
       <label>Cover image URL (optional)<input type="url" value={coverImageUrl} onChange={e=>setCoverImageUrl(e.target.value)} placeholder="https://…"/></label>
       <label>Source URL (optional)<input type="url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} placeholder="https://…"/></label>
-      <button className="community-primary" disabled={busy || !title.trim() || !body.trim()}><Send size={15}/>{busy?"Publishing…":"Publish article"}</button>
+      <button className="community-primary" disabled={busy || !title.trim() || !body.trim()}><Send size={15}/>{busy?L("در حال انتشار…","Publishing…"):L("انتشار مقاله","Publish article")}</button>
     </form>
     {message&&<p className="control-success">{message}</p>}{error&&<p className="account-error">{error}</p>}
-    <div className="control-content-list">{items.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.title}</strong><small>@{item.author} · {new Date(item.publishedAt||item.createdAt).toLocaleString()}</small></div><button className="control-delete" onClick={()=>remove(item.id)} title="Delete"><Trash2 size={15}/></button></div>)}</div>
+    <div className="control-content-list">{items.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.title}</strong><small>@{item.author} · {new Date(item.publishedAt||item.createdAt).toLocaleString()}</small></div><button className="control-delete" onClick={()=>remove(item.id)} title=L("حذف","Delete")><Trash2 size={15}/></button></div>)}</div>
   </section>;
 }
