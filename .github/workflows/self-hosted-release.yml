@@ -47,6 +47,18 @@ jobs:
           node --check mailer/index.mjs
           node --check mailer/dispatcher.mjs
           npm run build
+      - name: Validate standalone Docker runtime
+        run: |
+          docker build -t anime-night-release-check .
+          mkdir -p /tmp/anime-night-release-data
+          docker run -d --name anime-night-release-check -p 8787:8787 -v /tmp/anime-night-release-data:/data -e DB_PATH=/data/anime-night.sqlite anime-night-release-check
+          trap 'docker rm -f anime-night-release-check >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs anime-night-release-check
+          exit 1
       - name: Create deployment package
         run: |
           mkdir -p release
