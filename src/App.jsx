@@ -219,12 +219,12 @@ export default function App() {
 
   return <div className={`app-shell ${rtl ? "rtl":""}`}>
     <aside className={`sidebar ${mobileMenu ? "show":""}`}>
-      <div className="brand"><div className="brand-mark"><MoonStar size={22}/></div><span className="brand-word">ANIME <MoonStar className="brand-moon" size={18}/> NIGHT</span><button className="mobile-close" onClick={()=>setMobileMenu(false)}><X/></button></div>
+      <div className="brand"><div className="brand-mark"><MoonStar size={22}/></div><span className="brand-word">ANIME MOON NIGHT</span><button className="mobile-close" onClick={()=>setMobileMenu(false)}><X/></button></div>
       <div className="side-label">{rtl ? "منو":"MENU"}</div>
       <nav>{navItems.map(([id,label,Icon]) => <button key={id} className={`nav-item ${page===id ? "selected":""}`} onClick={()=>navigate(id)}><Icon size={18}/><span>{label}</span>{id==="favorites" && favorites.length>0 && <small>{favorites.length}</small>}</button>)}</nav>
       <div className="sidebar-bottom">
         <div className="side-promo"><div className="promo-icon"><Flame size={18}/></div><strong>{rtl ? "دنیای انیمه منتظرته":"The anime world awaits"}</strong><p>{rtl ? "ماجراجویی بعدی‌ات را پیدا کن.":"Find your next adventure."}</p><button onClick={randomAnime}>{t.random} <ArrowUpRight size={14}/></button></div>
-        <div className="sidebar-foot">ANIME NIGHT <span>v2.0</span></div>
+        <div className="sidebar-foot">ANIME MOON NIGHT <span>v2.3</span></div>
       </div>
     </aside>
 
@@ -232,7 +232,7 @@ export default function App() {
     <main className="main-area">
       <header className="topbar">
         <button className="mobile-menu" onClick={()=>setMobileMenu(true)}><Menu/></button>
-        <div className="breadcrumb"><span>ANIME NIGHT</span><ChevronRight size={14}/><strong>{navItems.find(n=>n[0]===page)?.[1] || (page==="genre"?selectedGenre:t.discover)}</strong></div>
+        <div className="breadcrumb"><span>ANIME MOON NIGHT</span><ChevronRight size={14}/><strong>{navItems.find(n=>n[0]===page)?.[1] || (page==="genre"?selectedGenre:t.discover)}</strong></div>
         <div className="top-actions">
           <LanguagePicker lang={lang} open={languageOpen} onToggle={()=>setLanguageOpen(v=>!v)} onClose={()=>setLanguageOpen(false)} onSelect={setLang}/>
           <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account?.avatarUrl ? <img src={account.avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"50%"}}/> : account ? <span>{(account.displayName || account.username).slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
@@ -241,7 +241,7 @@ export default function App() {
 
       <div className="page-content">
         {page==="home" && <>
-          <section className="hero">
+          <section className="moon-night-banner" aria-label="Anime Moon Night"><img src="/assets/anime-moon-night-hero.webp" alt="Anime Moon Night — purple moonlit anime banner" fetchPriority="high"/></section><section className="hero hero-legacy-hidden">
             <div className="hero-content"><div className="eyebrow"><span className="eyebrow-dot"/> {t.heroKicker}</div>
               <h1>{t.heroTitle}<br/><em>{t.heroAccent}</em></h1><p>{t.heroText}</p>
               <div className="hero-actions"><button className="primary-btn" onClick={()=>navigate("discover")}><Search size={17}/>{t.explore}</button><button className="ghost-btn" onClick={randomAnime}><Sparkles size={17}/>{t.random}</button></div>
