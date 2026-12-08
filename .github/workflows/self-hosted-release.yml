@@ -1,38 +1,51 @@
-name: Build self-hosted package
-
+name: Build versioned self-hosted release
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   package:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build frontend for same-origin self-hosting
-        env:
-          VITE_API_BASE_URL: "."
+        with: { node-version: 22 }
+      - name: Calculate semantic version and codename
+        id: release
+        shell: bash
+        run: |
+          git fetch --tags --force
+          BASE_VERSION="$(node -p "require('./package.json').version")"
+          CODENAME="$(node -p "require('./package.json').releaseCodename || 'NIGHTFALL'")"
+          LATEST_TAG="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)"
+          if [ -z "$LATEST_TAG" ]; then VERSION="$BASE_VERSION"; else
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#v}"
+            MESSAGE="$(git log -1 --pretty=%s)"; BODY="$(git log -1 --pretty=%B)"
+            if echo "$BODY" | grep -q 'BREAKING CHANGE' || echo "$MESSAGE" | grep -Eq '^[a-z]+(!):'; then VERSION="$((MAJOR+1)).0.0"
+            elif echo "$MESSAGE" | grep -Eq '^feat(\\([^)]*\\))?:'; then VERSION="${MAJOR}.$((MINOR+1)).0"
+            else VERSION="${MAJOR}.${MINOR}.$((PATCH+1))"; fi
+          fi
+          TAG="v${VERSION}"
+          node -e "const fs=require('fs');const p=require('./package.json');p.version='${VERSION}';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\\n')"
+          printf 'version=%s\\ntag=%s\\ncodename=%s\\n' "$VERSION" "$TAG" "$CODENAME" >> "$GITHUB_OUTPUT"
+      - name: Build and validate
+        env: { VITE_API_BASE_URL: "." }
         run: |
           npm install
           node --check worker.js
+          node --check scripts/selfhost-entrypoint.mjs
+          node --check mailer/index.mjs
+          node --check mailer/dispatcher.mjs
           npm run build
       - name: Create deployment package
         run: |
           mkdir -p release
-          zip -r "release/anime-night-self-hosted-${GITHUB_RUN_NUMBER}.zip" . \
-            -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" "release/*"
+          printf 'Anime Night v%s — %s\\n' "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.codename }}" > RELEASE_INFO.txt
+          zip -r "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" . -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" ".dev.vars" "release/*"
       - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        env: { GH_TOKEN: ${{ github.token }} }
         run: |
-          TAG="selfhost-v${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" "release/anime-night-self-hosted-${GITHUB_RUN_NUMBER}.zip" \
-            --title "Anime Night self-hosted package ${GITHUB_RUN_NUMBER}" \
-            --notes "Automated self-hosted deployment bundle for commit ${GITHUB_SHA}. See SELF_HOSTING.md inside the package for installation and migration."
+          gh release create "${{ steps.release.outputs.tag }}" "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" --title "Anime Night v${{ steps.release.outputs.version }} — ${{ steps.release.outputs.codename }}" --notes "Self-hosted deployment bundle for commit ${GITHUB_SHA}. Includes MinIO storage, SMTP mail delivery and retry queue, persistent database, backups, health checks and Caddy HTTPS. Destination server does not require Cloudflare. See SELF_HOSTING.md."
