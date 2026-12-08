@@ -1,6 +1,6 @@
 import http from "node:http";
 import {DatabaseSync} from "node:sqlite";
-import {mkdir,readFile,stat} from "node:fs/promises";
+import {mkdir,readFile,stat,chown} from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {Readable} from "node:stream";
@@ -10,6 +10,14 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const dist=path.join(root,"dist");
 const dbPath=process.env.DB_PATH||"/data/anime-night.sqlite";
 await mkdir(path.dirname(dbPath),{recursive:true});
+// Keep upgrades compatible with older root-owned Docker volumes, then run the app as the unprivileged node user.
+if (process.getuid?.() === 0) {
+  for (const target of [path.dirname(dbPath), dbPath, dbPath+"-wal", dbPath+"-shm"]) {
+    try { await chown(target, 1000, 1000); } catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
+  process.setgid(1000);
+  process.setuid(1000);
+}
 const sqlite=new DatabaseSync(dbPath);
 sqlite.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
 
