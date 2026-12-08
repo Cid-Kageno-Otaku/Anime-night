@@ -1413,6 +1413,7 @@ export default {
     if (url.pathname === "/api/catalog/image" && request.method === "GET") {
       try {
         const raw = url.searchParams.get("url") || "";
+        if (raw.length > 2048) return new Response("Image URL too long", { status: 400 });
         const imageUrl = new URL(raw);
         if (imageUrl.protocol !== "https:" || !/^s[0-9]+[.]anilist[.]co$/i.test(imageUrl.hostname)) {
           return new Response("Invalid image source", { status: 400 });
@@ -1430,6 +1431,8 @@ export default {
           }
         }
         const upstream = await fetch(imageUrl, { headers: { "User-Agent": "AnimeNight/1.0", "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5" }, signal: AbortSignal.timeout(15000) });
+        const finalImageUrl = new URL(upstream.url || imageUrl.href);
+        if (finalImageUrl.protocol !== "https:" || !/^s[0-9]+[.]anilist[.]co$/i.test(finalImageUrl.hostname)) return new Response("Invalid image redirect", { status: 502 });
         if (!upstream.ok) return new Response("Image provider unavailable", { status: 502 });
         const type = (upstream.headers.get("content-type") || "").split(";")[0].toLowerCase();
         if (!["image/jpeg","image/png","image/webp","image/gif"].includes(type)) return new Response("Unsupported image type", { status: 415 });
