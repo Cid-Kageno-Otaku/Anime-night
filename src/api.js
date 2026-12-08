@@ -1,19 +1,34 @@
-const ANILIST = "https://graphql.anilist.co";
-const JIKAN = "https://api.jikan.moe/v4";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://anime-night.cidkageno2006129.workers.dev").replace(/\/$/, "");
+
+function proxyImages(value) {
+  if (Array.isArray(value)) return value.map(proxyImages);
+  if (!value || typeof value !== "object") {
+    if (typeof value === "string" && value.startsWith("https://")) {
+      try {
+        const imageUrl = new URL(value);
+        if (/^s[0-9]+[.]anilist[.]co$/i.test(imageUrl.hostname)) {
+          return `${API_BASE}/api/catalog/image?url=${encodeURIComponent(value)}`;
+        }
+      } catch {}
+    }
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, proxyImages(child)]));
+}
 
 async function graph(query, variables = {}) {
-  const response = await fetch(ANILIST, {
+  const response = await fetch(`${API_BASE}/api/catalog/anilist`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ query, variables })
   });
   if (!response.ok) {
-    if (response.status === 429) throw new Error("AniList rate limit reached. Please wait a moment and try again.");
-    throw new Error(`AniList request failed (${response.status}).`);
+    if (response.status === 429) throw new Error("Anime catalogue is busy. Please wait a moment and try again.");
+    throw new Error(`Anime catalogue request failed (${response.status}).`);
   }
   const json = await response.json();
-  if (json.errors?.length) throw new Error(json.errors[0].message || "AniList query failed.");
-  return json.data;
+  if (json.errors?.length) throw new Error(json.errors[0].message || "Anime catalogue query failed.");
+  return proxyImages(json.data);
 }
 
 const MEDIA_FIELDS = `
@@ -111,18 +126,4 @@ export async function getAnimeDetail(id) {
     }
   }`;
   return graph(query, { id }).then(d => d.Media);
-}
-
-export async function getJikanNews(animeId) {
-  const response = await fetch(`${JIKAN}/anime/${animeId}/news`);
-  if (!response.ok) throw new Error("News source is temporarily unavailable.");
-  const data = await response.json();
-  return data.data || [];
-}
-
-export async function getTopJikan() {
-  const response = await fetch(`${JIKAN}/top/anime?limit=12`);
-  if (!response.ok) throw new Error("Jikan is temporarily unavailable.");
-  const data = await response.json();
-  return data.data || [];
 }

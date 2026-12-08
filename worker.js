@@ -98,6 +98,8 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS translation_cache (
     cache_key TEXT NOT NULL, target_language TEXT NOT NULL, translated_text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (cache_key, target_language)
   )`,
+  `CREATE TABLE IF NOT EXISTS translation_rate_limits (client_hash TEXT PRIMARY KEY, window_start INTEGER, request_count INTEGER DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS catalog_api_cache (cache_key TEXT PRIMARY KEY, response_json TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS staff_news (
     id TEXT PRIMARY KEY, author_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT DEFAULT '', body TEXT NOT NULL,
     cover_image_url TEXT DEFAULT '', source_url TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'published',
@@ -167,7 +169,7 @@ function identity(_data, authUser) {
   return { clientId: authUser.clientId, displayName: authUser.displayName };
 }
 
-// Cloudflare Workers WebCrypto currently caps PBKDF2 iterations at 100,000.
+// Keep password hashing parameters stable across Cloudflare test and standalone Node runtimes.
 const PASSWORD_ITERATIONS = 100000;
 const SESSION_DAYS = 30;
 const encoder = new TextEncoder();
@@ -180,12 +182,19 @@ async function passwordHash(password, saltValue) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PASSWORD_ITERATIONS }, key, 256);
   return ["pbkdf2", PASSWORD_ITERATIONS, toBase64Url(salt), toBase64Url(bits)].join("$");
 }
+function constantTimeEqual(a, b) {
+  const left = new Uint8Array(a), right = new Uint8Array(b);
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
+  return diff === 0;
+}
 async function verifyPassword(password, stored) {
   const [scheme, iterations, salt, expected] = String(stored || "").split("$");
   if (scheme !== "pbkdf2" || Number(iterations) !== PASSWORD_ITERATIONS || !salt || !expected) return false;
   try {
     const actualHash = (await passwordHash(password, salt)).split("$")[3];
-    return crypto.subtle.timingSafeEqual(fromBase64Url(actualHash), fromBase64Url(expected));
+    return constantTimeEqual(fromBase64Url(actualHash), fromBase64Url(expected));
   } catch {
     return false;
   }
@@ -258,6 +267,7 @@ async function setup(db) {
     target_type TEXT, target_id TEXT, details TEXT, created_at TEXT NOT NULL
   )`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON user_notifications (user_id, created_at DESC)").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_catalog_api_cache_expiry ON catalog_api_cache (expires_at)").run();
   await db.prepare("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON direct_messages (sender_id, recipient_id, created_at)").run();
   const emailColumns=await db.prepare("PRAGMA table_info(email_outbox)").all(), emailNames=emailColumns.results.map(c=>c.name);
   if(!emailNames.includes("attempts"))await db.prepare("ALTER TABLE email_outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0").run();
@@ -281,6 +291,65 @@ async function handleApi(request, env) {
   await setup(db);
 
   const authUser = await getAuthUser(request, db);
+  // Server-side AniList gateway: users never need a direct connection to AniList.
+  if (path === "/api/catalog/anilist" && method === "POST") {
+    const data = await bodyOf(request);
+    if (!validText(data?.query, 30000)) return json({ errors: [{ message: "Invalid GraphQL query" }] }, 400);
+    const variables = data.variables && typeof data.variables === "object" ? data.variables : {};
+    const cacheKey = await sha256Hex(JSON.stringify({ query: data.query, variables }));
+    const detailQuery = /Media\s*\(\s*id\s*:/i.test(data.query);
+    const searchQuery = /search\s*:/i.test(data.query);
+    const ttlMs = detailQuery ? 86400000 : searchQuery ? 300000 : 3600000;
+    const cached = await db.prepare("SELECT response_json AS responseJson, expires_at AS expiresAt FROM catalog_api_cache WHERE cache_key=?").bind(cacheKey).first();
+    if (cached && Date.parse(cached.expiresAt) > Date.now()) {
+      return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "HIT" } });
+    }
+    await db.prepare("DELETE FROM catalog_api_cache WHERE expires_at < ?").bind(new Date(Date.now()-86400000).toISOString()).run();
+    const sourceIp=request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || request.headers.get("CF-Connecting-IP") || "unknown";
+    const windowStart=Math.floor(Date.now()/60000);
+    const globalRateKey=await sha256Hex("catalog:global");
+    const clientRateKey=await sha256Hex("catalog:client:"+sourceIp);
+    const [globalRate,clientRate]=await Promise.all([
+      db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(globalRateKey).first(),
+      db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(clientRateKey).first()
+    ]);
+    if((globalRate?.windowStart===windowStart && Number(globalRate.requestCount)>=25) ||
+       (clientRate?.windowStart===windowStart && Number(clientRate.requestCount)>=10)) {
+      if(cached)return new Response(cached.responseJson,{headers:{"Content-Type":"application/json; charset=utf-8",...corsHeaders,"Cache-Control":"public, max-age=30","X-Catalog-Cache":"STALE"}});
+      return json({errors:[{message:"The shared anime catalogue is busy. Please retry in a minute."}]},429);
+    }
+    const upsertRate="INSERT INTO translation_rate_limits (client_hash,window_start,request_count) VALUES (?,?,1) ON CONFLICT(client_hash) DO UPDATE SET window_start=excluded.window_start,request_count=CASE WHEN translation_rate_limits.window_start=excluded.window_start THEN translation_rate_limits.request_count+1 ELSE 1 END";
+    await Promise.all([
+      db.prepare(upsertRate).bind(globalRateKey,windowStart).run(),
+      db.prepare(upsertRate).bind(clientRateKey,windowStart).run()
+    ]);
+    try {
+      const upstream = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "AnimeNight/1.0" },
+        body: JSON.stringify({ query: data.query, variables }),
+        signal: AbortSignal.timeout(15000)
+      });
+      const payload = await upstream.text();
+      if (!upstream.ok) {
+        if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-Catalog-Cache": "STALE" } });
+        return json({ errors: [{ message: upstream.status === 429 ? "Anime catalogue is temporarily rate-limited. Please retry shortly." : "Anime catalogue provider is temporarily unavailable." }] }, 503);
+      }
+      let parsed;
+      try { parsed = JSON.parse(payload); } catch { return json({ errors: [{ message: "Invalid response from anime catalogue." }] }, 502); }
+      if (!parsed.errors?.length && parsed.data) {
+        await db.prepare("INSERT INTO catalog_api_cache (cache_key,response_json,expires_at,created_at) VALUES (?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET response_json=excluded.response_json,expires_at=excluded.expires_at,created_at=excluded.created_at")
+          .bind(cacheKey, payload, new Date(Date.now()+ttlMs).toISOString(), now()).run();
+      }
+      return new Response(payload, { status: upstream.status, headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "MISS" } });
+    } catch (error) {
+      if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-Catalog-Cache": "STALE" } });
+      console.error("AniList gateway error:", error);
+      return json({ errors: [{ message: "Anime catalogue is unreachable from the server right now." }] }, 503);
+    }
+  }
+
+
   if (authUser?.status === "suspended" && path !== "/api/auth/logout") {
     return json({ error: "This account has been suspended. Contact an administrator." }, 403);
   }
@@ -301,12 +370,49 @@ async function handleApi(request, env) {
   }
 
 
+
+  // External anime news is fetched by the server, not from visitors' browsers.
+  if (path === "/api/news/world" && method === "GET") {
+    const cacheKey = "ann-world-news-v1";
+    const cached = await db.prepare("SELECT response_json AS responseJson, expires_at AS expiresAt FROM catalog_api_cache WHERE cache_key=?").bind(cacheKey).first();
+    if (cached && Date.parse(cached.expiresAt) > Date.now()) {
+      return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-News-Cache": "HIT" } });
+    }
+    try {
+      const upstream = await fetch("https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us", {
+        headers: { "User-Agent": "AnimeNight/1.0 (+https://animenewsnetwork.com)", "Accept": "application/rss+xml, application/xml, text/xml" },
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!upstream.ok) throw new Error("News provider returned " + upstream.status);
+      const xml = await upstream.text();
+      const decode = value => String(value || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+        .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_,n) => String.fromCodePoint(Number(n)))
+        .replace(/&#x([\da-f]+);/gi, (_,n) => String.fromCodePoint(parseInt(n,16))).replace(/\s+/g," ").trim();
+      const value = (block, tag) => decode(block.match(new RegExp("<"+tag+"\\b[^>]*>([\\s\\S]*?)</"+tag+">","i"))?.[1] || "");
+      const articles = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0,30).map((match,index) => {
+        const block = match[1], title = value(block,"title"), link = value(block,"link"), description = value(block,"description"), date = value(block,"pubDate");
+        let safeUrl = "";
+        try { const u = new URL(link); if (u.protocol === "https:" && (u.hostname === "animenewsnetwork.com" || u.hostname.endsWith(".animenewsnetwork.com"))) safeUrl = u.href; } catch {}
+        return { id: value(block,"guid") || safeUrl || "ann-"+index, title, excerpt: description.slice(0,700), url: safeUrl, date, animeTitle: "Anime News Network" };
+      }).filter(item => item.title && item.url);
+      const payload = JSON.stringify({ success: true, articles });
+      await db.prepare("INSERT INTO catalog_api_cache (cache_key,response_json,expires_at,created_at) VALUES (?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET response_json=excluded.response_json,expires_at=excluded.expires_at,created_at=excluded.created_at")
+        .bind(cacheKey,payload,new Date(Date.now()+900000).toISOString(),now()).run();
+      return new Response(payload, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-News-Cache": "MISS" } });
+    } catch (error) {
+      if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-News-Cache": "STALE" } });
+      console.error("Anime Night news gateway error:", error);
+      return json({ success: false, articles: [], error: "External anime news is temporarily unavailable." }, 503);
+    }
+  }
+
   // Cached machine translation for API-sourced editorial/catalogue text.
   if (path === "/api/translate/status" && method === "GET") {
     return json({ available: Boolean(env.GOOGLE_TRANSLATE_API_KEY || env.DEEPL_API_KEY) });
   }
   if (path === "/api/translate" && method === "POST") {
-    const sourceIp=request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const sourceIp=request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || request.headers.get("CF-Connecting-IP") || "unknown";
     const clientHash=await sha256Hex(sourceIp);
     const windowStart=Math.floor(Date.now()/60000);
     const usage=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(clientHash).first();
@@ -1313,6 +1419,50 @@ async function handleApi(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+
+    if (url.pathname === "/api/catalog/image" && request.method === "GET") {
+      try {
+        const raw = url.searchParams.get("url") || "";
+        if (raw.length > 2048) return new Response("Image URL too long", { status: 400 });
+        const imageUrl = new URL(raw);
+        if (imageUrl.protocol !== "https:" || !/^s[0-9]+[.]anilist[.]co$/i.test(imageUrl.hostname)) {
+          return new Response("Invalid image source", { status: 400 });
+        }
+        const cacheKey = "catalog-images/" + await sha256Hex(imageUrl.href);
+        if (storageConfigured(env) || env.MEDIA) {
+          const cachedImage = await mediaGet(env, cacheKey);
+          if (cachedImage) {
+            const headers = new Headers(corsHeaders);
+            headers.set("Content-Type", cachedImage.headers?.get("content-type") || "image/jpeg");
+            headers.set("Cache-Control", "public, max-age=604800, immutable");
+            headers.set("X-Image-Cache", "HIT");
+            headers.set("X-Content-Type-Options", "nosniff");
+            return new Response(cachedImage.body, { headers });
+          }
+        }
+        const upstream = await fetch(imageUrl, { headers: { "User-Agent": "AnimeNight/1.0", "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.5" }, signal: AbortSignal.timeout(15000) });
+        const finalImageUrl = new URL(upstream.url || imageUrl.href);
+        if (finalImageUrl.protocol !== "https:" || !/^s[0-9]+[.]anilist[.]co$/i.test(finalImageUrl.hostname)) return new Response("Invalid image redirect", { status: 502 });
+        if (!upstream.ok) return new Response("Image provider unavailable", { status: 502 });
+        const type = (upstream.headers.get("content-type") || "").split(";")[0].toLowerCase();
+        if (!["image/jpeg","image/png","image/webp","image/gif"].includes(type)) return new Response("Unsupported image type", { status: 415 });
+        const bytes = await upstream.arrayBuffer();
+        if (bytes.byteLength > 12 * 1024 * 1024) return new Response("Image too large", { status: 413 });
+        if (storageConfigured(env) || env.MEDIA) {
+          try { await mediaPut(env, cacheKey, new Response(bytes).body, type); } catch (e) { console.warn("Image cache write failed:", e?.message); }
+        }
+        const headers = new Headers(corsHeaders);
+        headers.set("Content-Type", type);
+        headers.set("Cache-Control", "public, max-age=86400");
+        headers.set("X-Image-Cache", "MISS");
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new Response(bytes, { headers });
+      } catch (error) {
+        console.error("Anime Night image proxy error:", error);
+        return new Response("Image provider unavailable", { status: 502 });
+      }
+    }
 
     if (url.pathname.startsWith("/media/")) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });

@@ -16,10 +16,40 @@ jobs:
           node-version: 22
       - run: npm install
       - run: node --check worker.js
+      - run: node --check scripts/selfhost-server.mjs
+      - run: node --check scripts/import-selfhost.mjs
       - run: node --check scripts/selfhost-entrypoint.mjs
       - run: node --check mailer/index.mjs
       - run: node --check mailer/dispatcher.mjs
       - run: npm run build
+      - name: Smoke-test standalone Node API and SQLite
+        run: |
+          DB_PATH=/tmp/anime-night-ci.sqlite PORT=8787 node scripts/selfhost-server.mjs > /tmp/anime-night-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/api/health > /tmp/anime-night-health.json; then
+              cat /tmp/anime-night-health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/anime-night-server.log
+          exit 1
+      - name: Build and smoke-test the standalone Docker image
+        run: |
+          docker build -t anime-night-selfhost-ci .
+          mkdir -p /tmp/anime-night-docker-data
+          docker run -d --name anime-night-selfhost-ci -p 8787:8787 -v /tmp/anime-night-docker-data:/data -e DB_PATH=/data/anime-night.sqlite anime-night-selfhost-ci
+          trap 'docker rm -f anime-night-selfhost-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8787/api/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs anime-night-selfhost-ci
+          exit 1
       - name: Validate self-hosted Compose configuration
         run: |
           cp .env.example .env
