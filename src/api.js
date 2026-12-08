@@ -1,8 +1,18 @@
-const ANILIST = "https://graphql.anilist.co";
-const JIKAN = "https://api.jikan.moe/v4";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://anime-night.cidkageno2006129.workers.dev").replace(/\\/$/, "");
+
+function proxyImages(value) {
+  if (Array.isArray(value)) return value.map(proxyImages);
+  if (!value || typeof value !== "object") {
+    if (typeof value === "string" && /^https:\\/\\/(?:s\\d+\\.)?anilist\\.co\\//i.test(value)) {
+      return `${API_BASE}/api/catalog/image?url=${encodeURIComponent(value)}`;
+    }
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, proxyImages(child)]));
+}
 
 async function graph(query, variables = {}) {
-  const response = await fetch(ANILIST, {
+  const response = await fetch(`${API_BASE}/api/catalog/anilist`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ query, variables })
@@ -13,7 +23,7 @@ async function graph(query, variables = {}) {
   }
   const json = await response.json();
   if (json.errors?.length) throw new Error(json.errors[0].message || "AniList query failed.");
-  return json.data;
+  return proxyImages(json.data);
 }
 
 const MEDIA_FIELDS = `
