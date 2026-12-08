@@ -67,11 +67,13 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [searchType, setSearchType] = useState("anime");
   const [results, setResults] = useState([]);
+  const [resultsOriginal, setResultsOriginal] = useState([]);
   const [pageInfo, setPageInfo] = useState(null);
   const [resultPage, setResultPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [selectedGenre, setSelectedGenre] = useState("");
   const [detail, setDetail] = useState(null);
+  const [detailOriginal, setDetailOriginal] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.getItem("av-favorites") || "[]"));
   const [news, setNews] = useState([]);
@@ -139,7 +141,7 @@ export default function App() {
   async function openDetail(item) {
     if (!item?.id) return;
     setDetailLoading(true); setDetail(item);
-    try { const data = await getAnimeDetail(item.id); await translateAnimeItems([data], lang); setDetail(data); }
+    try { const data = await getAnimeDetail(item.id); setDetailOriginal(data); }
     catch { setDetail(item); }
     finally { setDetailLoading(false); }
   }
@@ -150,8 +152,7 @@ export default function App() {
     try {
       const data = type === "character" ? await searchCharacters(term.trim(), p) : await searchAnime(term.trim(), p);
       const items = type === "character" ? data.characters : data.media;
-      await translateAnimeItems(items, lang);
-      setResults(items);
+      setResultsOriginal(items);
       setPageInfo(data.pageInfo);
     } catch (e) { setError(e.message); setResults([]); }
     finally { setBusy(false); }
@@ -159,7 +160,7 @@ export default function App() {
 
   async function chooseGenre(genre, p = 1) {
     setSelectedGenre(genre); setPage("genre"); setBusy(true); setError(""); setResultPage(p);
-    try { const data = await getAnimeByGenre(genre, p); await translateAnimeItems(data.media, lang); setResults(data.media); setPageInfo(data.pageInfo); }
+    try { const data = await getAnimeByGenre(genre, p); setResultsOriginal(data.media); setPageInfo(data.pageInfo); }
     catch (e) { setError(e.message); setResults([]); }
     finally { setBusy(false); }
   }
@@ -180,6 +181,20 @@ export default function App() {
     finally { setNewsBusy(false); }
   }
 
+  useEffect(() => {
+    let active=true;
+    if (!resultsOriginal.length) { setResults([]); return; }
+    const items=structuredClone(resultsOriginal);
+    translateAnimeItems(items,lang).then(value=>{if(active)setResults(value);});
+    return ()=>{active=false;};
+  }, [resultsOriginal,lang]);
+  useEffect(() => {
+    let active=true;
+    if (!detailOriginal) return;
+    const item=structuredClone(detailOriginal);
+    translateAnimeItems([item],lang).then(value=>{if(active)setDetail(value[0]);});
+    return ()=>{active=false;};
+  }, [detailOriginal,lang]);
   useEffect(() => { if (newsOriginal.length) { const items = structuredClone(newsOriginal); translateAnimeItems(items, lang).then(setNews); } }, [newsOriginal, lang]);
 
   function navigate(next) { setPage(next); setMobileMenu(false); setError(""); if (next === "news") loadNews(); }
