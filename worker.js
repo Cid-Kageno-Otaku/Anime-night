@@ -303,7 +303,7 @@ async function handleApi(request, env) {
     if (cached && Date.parse(cached.expiresAt) > Date.now()) {
       return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=60", "X-Catalog-Cache": "HIT" } });
     }
-    const sourceIp=request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const sourceIp=request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || request.headers.get("CF-Connecting-IP") || "unknown";
     const rateKey=await sha256Hex("catalog:"+sourceIp),windowStart=Math.floor(Date.now()/60000);
     const rate=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(rateKey).first();
     if(rate?.windowStart===windowStart && Number(rate.requestCount)>=80) {
@@ -401,7 +401,7 @@ async function handleApi(request, env) {
     return json({ available: Boolean(env.GOOGLE_TRANSLATE_API_KEY || env.DEEPL_API_KEY) });
   }
   if (path === "/api/translate" && method === "POST") {
-    const sourceIp=request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const sourceIp=request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || request.headers.get("CF-Connecting-IP") || "unknown";
     const clientHash=await sha256Hex(sourceIp);
     const windowStart=Math.floor(Date.now()/60000);
     const usage=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(clientHash).first();
