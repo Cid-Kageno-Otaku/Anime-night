@@ -15,6 +15,5 @@ COPY --from=build /app/dist ./dist
 COPY worker.js ./worker.js
 COPY scripts/selfhost-server.mjs ./scripts/selfhost-server.mjs
 RUN mkdir -p /data && chown -R node:node /app /data
-USER node
 EXPOSE 8787
 CMD ["node","scripts/selfhost-server.mjs"]
