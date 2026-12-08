@@ -169,7 +169,7 @@ function identity(_data, authUser) {
   return { clientId: authUser.clientId, displayName: authUser.displayName };
 }
 
-// Cloudflare Workers WebCrypto currently caps PBKDF2 iterations at 100,000.
+// Keep password hashing parameters stable across Cloudflare test and standalone Node runtimes.
 const PASSWORD_ITERATIONS = 100000;
 const SESSION_DAYS = 30;
 const encoder = new TextEncoder();
