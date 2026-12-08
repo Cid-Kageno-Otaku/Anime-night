@@ -19,7 +19,7 @@ const GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Horror","Mahou 
 const translations = UI;
 
 function titleOf(item, lang) {
-  return item?.title?.english || item?.title?.romaji || item?.title?.native || "Untitled";
+  return lang === "ja" ? (item?.title?.native || item?.title?.romaji || item?.title?.english || "Untitled") : (item?.title?.english || item?.title?.romaji || item?.title?.native || "Untitled");
 }
 function statusText(status, t) {
   return ({ RELEASING:t.airing, FINISHED:t.finished, NOT_YET_RELEASED:t.notYet })[status] || t.unknown;
@@ -217,7 +217,7 @@ export default function App() {
     if (!items?.length) return <div className="empty-state"><Search size={28}/><p>{t.noResults}</p></div>;
     return <div className="poster-grid">{items.map(item => characterMode ? <article className="character-card" key={item.id}>
       <img src={item.image?.large} alt={item.name?.full} loading="lazy"/>
-      <div className="character-copy"><h3>{item.name?.full}</h3><p>{(item.media?.nodes || []).map(m => m.title.english || m.title.romaji).filter(Boolean).join(" · ")}</p>
+      <div className="character-copy"><h3>{lang === "ja" ? (item.name?.native || item.name?.full) : item.name?.full}</h3><p>{(item.media?.nodes || []).map(m => lang === "ja" ? (m.title.native || m.title.romaji || m.title.english) : (m.title.english || m.title.romaji)).filter(Boolean).join(" · ")}</p>
       {item.siteUrl && <a href={item.siteUrl} target="_blank" rel="noreferrer">{t.openSource} <ExternalLink size={13}/></a>}</div>
     </article> : <Poster key={item.id} item={item} lang={lang} saved={favoriteIds.has(item.id)} onSave={() => toggleFavorite(item)} onClick={() => openDetail(item)}/>)}</div>;
   }
