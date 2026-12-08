@@ -306,6 +306,13 @@ async function handleApi(request, env) {
     return json({ available: Boolean(env.GOOGLE_TRANSLATE_API_KEY || env.DEEPL_API_KEY) });
   }
   if (path === "/api/translate" && method === "POST") {
+    const sourceIp=request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const clientHash=await sha256Hex(sourceIp);
+    const windowStart=Math.floor(Date.now()/60000);
+    const usage=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(clientHash).first();
+    if(usage?.windowStart===windowStart && Number(usage.requestCount)>=30) return json({error:"Translation rate limit reached. Try again shortly."},429);
+    const nextCount=usage?.windowStart===windowStart?Number(usage.requestCount)+1:1;
+    await db.prepare("INSERT OR REPLACE INTO translation_rate_limits (client_hash,window_start,request_count) VALUES (?,?,?)").bind(clientHash,windowStart,nextCount).run();
     const data = await bodyOf(request);
     const target = String(data?.target || "").toLowerCase();
     const allowed = ["fa","ja","es","fr","de","pt","ko","zh"];
