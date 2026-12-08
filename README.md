@@ -1,71 +1,60 @@
 # Anime Night
 
-Anime Night is a bilingual (Persian/English) anime discovery and community application. The same Worker API and React frontend can run on Cloudflare or on a self-managed Linux server.
+**Anime Night is a bilingual anime discovery and community platform built for people who want more than a place to look up anime.** It brings anime discovery, personal watchlists, discussion spaces, creator content and social interaction together in one shared environment.
 
-## Features
+The project is built around a simple idea: anime fans should be able to discover something new, keep track of what they watch, share their opinions and creations, and build a community around the series and characters they love — all within one platform.
 
-- Anime discovery, search, characters, genres and anime news (AniList and Jikan).
-- Authenticated accounts, roles, user dashboards and server-enforced administration.
-- Shared watchlists, discussion topics, replies, likes, groups and anime comments.
-- YouTube video feed populated from configurable public channel RSS feeds.
-- Community creations: fan art, drawings, edits and videos. Every submission remains private until the Super Admin approves it.
-- Super Admin moderation queue and audit logging.
-- Docker-based self-hosted runtime with persistent local D1/R2-compatible storage.
-- Automatic self-hosted ZIP release for every push to the main branch.
+Anime Night supports **Persian and English** and combines information from established anime data sources with community-created content. Its interface and services are designed for both everyday viewers and the people who help run and moderate the community.
 
+## What you can do with Anime Night
 
-## Social profiles and communication
+### Discover anime
 
-Accounts can maintain a public display name, HTTPS avatar URL and short biography. The Social hub supports user discovery, following, direct one-to-one messages, persistent in-app notifications, and `@username` mentions in topics, replies and anime comments. Social records are stored in D1 and are associated with the authenticated account.
+Explore anime through search and discovery tools, and browse information such as genres, characters and related news. Anime information is retrieved through integrations with **AniList** and **Jikan**, giving users a convenient starting point for finding new series and learning more about titles they already know.
 
-Email notification preferences and a transactional `email_outbox` queue are implemented. The queue is intentionally not connected to a sending provider yet: no email domain, binding, API credential or Cloudflare Email Sending configuration is required for the current release. When email delivery is configured later, queued messages can be processed by a delivery worker.
+### Build your personal anime space
 
-## Cloudflare deployment
+Create an account and maintain a personal presence in the community. User profiles support a display name, biography and avatar. Personal features include a watchlist and account-linked activity, so community participation is associated with the right user rather than being limited to temporary browser-only data.
 
-The production Worker is configured by `wrangler.toml`, with D1 binding `DB`. The current D1 database is `anime-night-db`.
+### Take part in the community
 
-### R2 requirement for uploads
+Anime Night includes shared discussion topics, replies, likes, groups and anime-specific comments. Members can discuss a series, exchange recommendations, take part in group conversations and respond to other fans.
 
-Creator uploads require an R2 bucket binding named `MEDIA`. The Cloudflare account must first have R2 enabled. Then create the bucket `anime-night-media` and add this binding to `wrangler.toml`:
+The social area adds user discovery, following, direct one-to-one messaging, in-app notifications and @username mentions. These features connect discussions and people across the platform instead of leaving every interaction isolated on a separate page.
 
-```toml
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "anime-night-media"
-```
+### Watch anime-related videos
 
-Deploy the Worker after adding the binding. Until R2 is enabled and bound, the upload API returns a clear storage-not-configured response; the rest of the site and YouTube feed can still run.
+The Video Feed brings together videos from public YouTube channels configured by the site's administrators. It separates the experience into a Shorts-oriented feed and a regular online video feed. Videos are embedded using YouTube's privacy-enhanced player; Anime Night does not download or rehost YouTube videos.
 
-## Configure the YouTube feed
+The feed is based on the public uploads available from configured channel RSS feeds. Shorts classification is best-effort because the public RSS feed does not provide a definitive Shorts indicator, so some videos may be categorized imperfectly.
 
-A Super Admin can add public YouTube channel IDs from the Admin Panel. Use a channel ID beginning with `UC` (or paste a `/channel/UC…` URL). The feed reads the channel's public YouTube RSS feed and embeds videos with YouTube's privacy-enhanced player. It does not download or rehost YouTube videos. The RSS feed includes channel uploads, which may include both Shorts and regular videos.
+### Share your own creations
 
-## Creator upload moderation
+Anime Night gives members a place to submit fan art, drawings, edits and videos. Submissions enter a private review process first: they are not published in the public gallery until a Super Admin approves them. Creators can check the status of their own submissions, while approved work becomes available for the wider community.
 
-Signed-in users can submit supported images and videos (maximum 50 MB). Submissions are stored privately and marked `pending`. Only the Super Admin can approve or reject them. Approved files become visible in the public gallery; rejected files are removed from object storage. Moderation is enforced in the Worker API, not just in the frontend.
+This approval process helps keep the public gallery moderated and gives creators a clear path for contributing original work.
 
-## Self-hosting and migration
+## Community safety and administration
 
-The self-hosted runtime and complete migration instructions are in [SELF_HOSTING.md](./SELF_HOSTING.md). It uses Docker Compose, Wrangler's local Workers runtime, persistent local D1/R2 emulation, and Caddy for HTTPS. It does not require Cloudflare services on the destination server.
+The platform includes account roles and server-side permission checks. Administrative actions are not trusted merely because a button is hidden or shown in the interface: protected operations are checked by the backend.
 
-Every update merged or pushed to `main` triggers [the self-hosted release workflow](./.github/workflows/self-hosted-release.yml), which builds a versioned ZIP and publishes it under GitHub Releases. The ZIP contains the current source and deployment files; user data and secrets are deliberately excluded.
+Super Admin tools support community moderation, review of creator submissions, management of groups and video sources, and oversight of platform activity. Moderation and administrative operations are designed to keep control of sensitive actions on the server.
 
-To migrate existing Cloudflare data, export D1 and R2 first using `bash scripts/export-cloudflare.sh`, then import it on the target server with `bash scripts/import-selfhost.sh`. Keep the migration folder private: it contains account records, password hashes, sessions and user uploads.
+## Built to be portable
 
-## Local development
+Anime Night uses a React-based frontend and a backend API with persistent data storage. It can be operated through Cloudflare services or deployed as a self-hosted application on infrastructure controlled by its operator.
 
-Requires Node.js 22.
+The self-hosted edition brings the application's supporting services together, including a persistent database, MinIO-based object storage for member uploads, SMTP email delivery with a background queue and retry handling, and HTTPS through Caddy. This allows the platform to run without depending on Cloudflare on the destination server.
 
-```bash
-npm install
-npm run dev
-```
+The project is intended to remain portable: the application, its data and its uploaded media should be manageable by the site operator, with documented backup and migration paths.
 
-For the full Worker API with local persistent D1/R2 bindings:
+## Project principles
 
-```bash
-npm run build
-npm run selfhost
-```
+- **Community first:** discovery, discussion, social interaction and creative contributions belong in one connected space.
+- **Member identity:** accounts connect profiles and activity across devices and sessions.
+- **Moderation by design:** user submissions remain private until approved, and privileged actions are enforced by the backend.
+- **Bilingual access:** Persian and English are supported.
+- **Operator control:** the self-hosted deployment gives the operator control over application data, uploaded files and service configuration.
+- **Extensible foundation:** integrations and supporting services are structured so the platform can grow without tying the self-hosted edition to a single cloud provider.
 
-The self-hosted Wrangler config is `wrangler.selfhost.toml`; do not use it to deploy to Cloudflare.
+Anime Night is an evolving community project. Its goal is to become a welcoming home for anime discovery, fan discussion and creativity — shaped by the people who use it and contribute to it.
