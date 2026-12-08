@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "description": "Editable release list for the Anime Moon Night Linux launcher.",
+  "releases": [
+    {
+      "version": "v2.3.0",
+      "name": "NIGHTFALL",
+      "channel": "stable",
+      "url": "https://github.com/Cid-Kageno-Otaku/Anime-night/releases/download/v2.3.0/anime-night-v2.3.0-NIGHTFALL-self-hosted.zip",
+      "sha256": ""
+    }
+  ]
+}
