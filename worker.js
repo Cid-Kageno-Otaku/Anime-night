@@ -327,7 +327,7 @@ async function handleApi(request, env) {
         if (!response.ok) return json({ error:"Translation provider unavailable" }, 502);
         const payload=await response.json();
         translatedValues=(payload.data?.translations||[]).map(x=>x.translatedText||"");
-      } else if (env.DEEPL_API_KEY) {
+      } else if (target !== "fa" && env.DEEPL_API_KEY) {
         const targetCode = ({pt:"PT-BR",zh:"ZH"})[target] || target.toUpperCase();
         const endpoint=env.DEEPL_API_URL || "https://api-free.deepl.com/v2/translate";
         const response=await fetch(endpoint,{method:"POST",headers:{"Authorization":"DeepL-Auth-Key "+env.DEEPL_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({text:missing.map(i=>texts[i]),target_lang:targetCode,preserve_formatting:true})});
