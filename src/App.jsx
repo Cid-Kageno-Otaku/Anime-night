@@ -241,7 +241,7 @@ export default function App() {
 
       <div className="page-content">
         {page==="home" && <>
-          <section className="moon-night-banner" aria-label="Anime Moon Night"><img src="/assets/anime-moon-night-hero.webp" alt="Anime Moon Night — purple moonlit anime banner" fetchPriority="high"/></section><section className="hero hero-legacy-hidden">
+          <section className="hero">
             <div className="hero-content"><div className="eyebrow"><span className="eyebrow-dot"/> {t.heroKicker}</div>
               <h1>{t.heroTitle}<br/><em>{t.heroAccent}</em></h1><p>{t.heroText}</p>
               <div className="hero-actions"><button className="primary-btn" onClick={()=>navigate("discover")}><Search size={17}/>{t.explore}</button><button className="ghost-btn" onClick={randomAnime}><Sparkles size={17}/>{t.random}</button></div>
