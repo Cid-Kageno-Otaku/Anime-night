@@ -41,6 +41,8 @@ jobs:
         run: |
           npm install
           node --check worker.js
+          node --check scripts/selfhost-server.mjs
+          node --check scripts/import-selfhost.mjs
           node --check scripts/selfhost-entrypoint.mjs
           node --check mailer/index.mjs
           node --check mailer/dispatcher.mjs
@@ -49,7 +51,7 @@ jobs:
         run: |
           mkdir -p release
           printf 'Anime Night v%s — %s\n' "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.codename }}" > RELEASE_INFO.txt
-          zip -r "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" . -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" ".dev.vars" "release/*"
+          zip -r "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" . -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" ".dev.vars" "release/*" "wrangler*.toml"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
