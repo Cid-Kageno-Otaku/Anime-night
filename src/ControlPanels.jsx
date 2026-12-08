@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { accountApi } from "./communityApi";
 import { MediaAdminPanel } from "./MediaHub";
+import { StaffNewsManager } from "./NewsCenter";
 import { ShieldCheck, UserRound, Users, MessageSquare, MessagesSquare, UsersRound, Bookmark, RefreshCw, Save, Trash2, Shield, Ban, CheckCircle2, Activity } from "lucide-react";
 
 const roleNames = {
@@ -77,7 +78,7 @@ export function AdminPanel({ account, lang = "en" }) {
       {busy && !items.length ? <p className="control-muted">{t.loading}</p> : items.length ? <div className="control-content-list">{items.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.label}</strong><small>{item.author} · {new Date(item.createdAt).toLocaleString(fa?"fa-IR":"en-US")}</small></div><button className="control-delete" onClick={()=>removeItem(item)} title={t.delete}><Trash2 size={16}/></button></div>)}</div> : <p className="control-muted">{t.noItems}</p>}
     </div>
     {superAdmin && <div className="control-card"><h3>{t.audit}</h3>{audit.length ? <div className="control-content-list">{audit.map(a=><div className="control-content-item" key={a.id}><div><strong>{a.action}</strong><small>{a.actor} · {a.targetType || "—"} · {a.createdAt}</small></div></div>)}</div> : <p className="control-muted">{t.noItems}</p>}</div>}
-    {superAdmin && <div className="control-card"><h3>{fa?"صف ارسال ایمیل (فعلاً غیرفعال)":"Email outbox (delivery disabled)"}</h3><p className="control-muted">{fa?"اعلان‌های ایمیلی در اینجا صف می‌شوند؛ ارسال واقعی بعداً فعال خواهد شد.":"Transactional notifications are queued here. Delivery will be enabled later."}</p>{emailQueue.length ? <div className="control-content-list">{emailQueue.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.subject}</strong><small>{item.toEmail} · {item.status} · {new Date(item.createdAt).toLocaleString(fa?"fa-IR":"en-US")}</small></div></div>)}</div> : <p className="control-muted">{t.noItems}</p>}</div>}{superAdmin && <MediaAdminPanel lang={lang}/>}
+    {superAdmin && <div className="control-card"><h3>{fa?"صف ارسال ایمیل (فعلاً غیرفعال)":"Email outbox (delivery disabled)"}</h3><p className="control-muted">{fa?"اعلان‌های ایمیلی در اینجا صف می‌شوند؛ ارسال واقعی بعداً فعال خواهد شد.":"Transactional notifications are queued here. Delivery will be enabled later."}</p>{emailQueue.length ? <div className="control-content-list">{emailQueue.map(item=><div className="control-content-item" key={item.id}><div><strong>{item.subject}</strong><small>{item.toEmail} · {item.status} · {new Date(item.createdAt).toLocaleString(fa?"fa-IR":"en-US")}</small></div></div>)}</div> : <p className="control-muted">{t.noItems}</p>}</div>}<StaffNewsManager/><MediaAdminPanel lang={lang}/>
     {error && <p className="account-error">{error}</p>}
   </section>;
 }
