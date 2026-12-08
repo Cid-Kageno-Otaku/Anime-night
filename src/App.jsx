@@ -140,7 +140,7 @@ export default function App() {
 
   async function openDetail(item) {
     if (!item?.id) return;
-    setDetailLoading(true); setDetail(item);
+    setDetailLoading(true); setDetail(item); setDetailOriginal(null);
     try { const data = await getAnimeDetail(item.id); setDetailOriginal(data); }
     catch { setDetail(item); }
     finally { setDetailLoading(false); }
