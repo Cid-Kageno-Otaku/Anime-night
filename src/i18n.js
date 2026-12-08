@@ -87,6 +87,7 @@ export async function translateAnimeItems(items, lang) {
   };
   for (const item of items) {
     add(item, "description");
+    if (Array.isArray(item?.genres)) item.genres.forEach((value,index)=>{ if(typeof value==="string"&&value.trim()){refs.push([item.genres,index]);targets.push(value);} });
     add(item, "excerpt");
     add(item, "titleText");
     if (typeof item?.title === "string") add(item, "title");
