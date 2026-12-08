@@ -1,4 +1,4 @@
-const api=(process.env.ANIME_NIGHT_API||"http://anime-night:8787").replace(/\\/$/,"");
+const api=(process.env.ANIME_NIGHT_API||"http://anime-night:8787").replace(/\/$/,"");
 const token=process.env.INTERNAL_API_TOKEN||"",interval=Math.max(5000,Number(process.env.EMAIL_POLL_INTERVAL_MS||15000));
 let busy=false;
 async function dispatch(){
