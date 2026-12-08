@@ -49,23 +49,23 @@ jobs:
           npm run build
       - name: Validate standalone Docker runtime
         run: |
-          docker build -t anime-night-release-check .
-          mkdir -p /tmp/anime-night-release-data
-          docker run -d --name anime-night-release-check -p 8787:8787 -v /tmp/anime-night-release-data:/data -e DB_PATH=/data/anime-night.sqlite anime-night-release-check
-          trap 'docker rm -f anime-night-release-check >/dev/null 2>&1 || true' EXIT
+          docker build -t anime-moon-night-release-check .
+          mkdir -p /tmp/anime-moon-night-release-data
+          docker run -d --name anime-moon-night-release-check -p 8787:8787 -v /tmp/anime-moon-night-release-data:/data -e DB_PATH=/data/anime-moon-night.sqlite anime-moon-night-release-check
+          trap 'docker rm -f anime-moon-night-release-check >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8787/api/health; then exit 0; fi
             sleep 1
           done
-          docker logs anime-night-release-check
+          docker logs anime-moon-night-release-check
           exit 1
       - name: Create deployment package
         run: |
           mkdir -p release
-          printf 'Anime Night v%s — %s\n' "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.codename }}" > RELEASE_INFO.txt
-          zip -r "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" . -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" ".dev.vars" "release/*" "wrangler*.toml"
+          printf 'Anime Moon Night v%s — %s\n' "${{ steps.release.outputs.version }}" "${{ steps.release.outputs.codename }}" > RELEASE_INFO.txt
+          zip -r "release/anime-moon-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" . -x ".git/*" "node_modules/*" ".wrangler/*" "dist/*" "migration/*" "data/*" "*.log" ".env" ".dev.vars" "release/*" "wrangler*.toml"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.release.outputs.tag }}" "release/anime-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" --title "Anime Night v${{ steps.release.outputs.version }} — ${{ steps.release.outputs.codename }}" --notes "Self-hosted deployment bundle for commit ${GITHUB_SHA}. Includes MinIO storage, SMTP mail delivery and retry queue, persistent database, backups, health checks and Caddy HTTPS. Destination server does not require Cloudflare. See SELF_HOSTING.md."
+          gh release create "${{ steps.release.outputs.tag }}" "release/anime-moon-night-v${{ steps.release.outputs.version }}-${{ steps.release.outputs.codename }}-self-hosted.zip" --title "Anime Moon Night v${{ steps.release.outputs.version }} — ${{ steps.release.outputs.codename }}" --notes "Self-hosted deployment bundle for commit ${GITHUB_SHA}. Includes MinIO storage, SMTP mail delivery and retry queue, persistent database, backups, health checks and Caddy HTTPS. Destination server does not require Cloudflare. See SELF_HOSTING.md."
