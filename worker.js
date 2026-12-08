@@ -115,10 +115,10 @@ const now = () => new Date().toISOString();
 async function queueEmail(db,userId,toEmail,subject,textBody) {
   await db.prepare("INSERT INTO email_outbox (id,user_id,to_email,subject,text_body,status,created_at,next_attempt_at) VALUES (?,?,?,?,?,'queued',?,?)").bind(makeId(),userId,toEmail,subject,textBody,now(),now()).run();
 }
-const encoder = new TextEncoder();
+const storageEncoder = new TextEncoder();
 const hex = bytes => Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,"0")).join("");
-async function sha256Hex(v){return hex(await crypto.subtle.digest("SHA-256",typeof v==="string"?encoder.encode(v):v));}
-async function hmac(key,v){const k=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-256"},false,["sign"]);return new Uint8Array(await crypto.subtle.sign("HMAC",k,encoder.encode(v)));}
+async function sha256Hex(v){return hex(await crypto.subtle.digest("SHA-256",typeof v==="string"?storageEncoder.encode(v):v));}
+async function hmac(key,v){const k=await crypto.subtle.importKey("raw",key,{name:"HMAC",hash:"SHA-256"},false,["sign"]);return new Uint8Array(await crypto.subtle.sign("HMAC",k,storageEncoder.encode(v)));}
 function storageConfigured(env){return Boolean(env.STORAGE_ENDPOINT&&env.STORAGE_ACCESS_KEY&&env.STORAGE_SECRET_KEY&&env.STORAGE_BUCKET);}
 async function s3ObjectRequest(env,method,key,body=null,contentType=""){
   const url=new URL(env.STORAGE_ENDPOINT),bucket=encodeURIComponent(env.STORAGE_BUCKET);
@@ -130,8 +130,8 @@ async function s3ObjectRequest(env,method,key,body=null,contentType=""){
   const names=Object.keys(headers).sort(),canonicalHeaders=`host:${url.host}\n`+names.map(n=>`${n}:${headers[n].trim()}\n`).join("");
   const signedHeaders=["host",...names].sort().join(";"),canonicalRequest=[method,url.pathname,url.search.slice(1),canonicalHeaders,signedHeaders,payloadHash].join("\n");
   const region=env.STORAGE_REGION||"us-east-1",scope=`${dateStamp}/${region}/s3/aws4_request`,toSign=["AWS4-HMAC-SHA256",amzDate,scope,await sha256Hex(canonicalRequest)].join("\n");
-  const kd=await hmac(encoder.encode("AWS4"+env.STORAGE_SECRET_KEY),dateStamp),kr=await hmac(kd,region),ks=await hmac(await hmac(kr,"s3"),"aws4_request");
-  const signingKey=await crypto.subtle.importKey("raw",ks,{name:"HMAC",hash:"SHA-256"},false,["sign"]),signature=hex(await crypto.subtle.sign("HMAC",signingKey,encoder.encode(toSign)));
+  const kd=await hmac(storageEncoder.encode("AWS4"+env.STORAGE_SECRET_KEY),dateStamp),kr=await hmac(kd,region),ks=await hmac(await hmac(kr,"s3"),"aws4_request");
+  const signingKey=await crypto.subtle.importKey("raw",ks,{name:"HMAC",hash:"SHA-256"},false,["sign"]),signature=hex(await crypto.subtle.sign("HMAC",signingKey,storageEncoder.encode(toSign)));
   headers.Authorization=`AWS4-HMAC-SHA256 Credential=${env.STORAGE_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
   const response=await fetch(url,{method,headers,body:method==="PUT"?payload:undefined});
   if(method==="GET"&&response.status===404)return null;if(!response.ok)throw new Error(`S3 storage request failed (${response.status})`);return response;
