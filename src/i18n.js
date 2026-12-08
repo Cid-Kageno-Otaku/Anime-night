@@ -60,17 +60,13 @@ export const UI = {
 
 export function getUiLanguage(code) { return UI[code] || UI.en; }
 
+import { apiRequest } from "./communityApi";
+
 export async function translateTexts(texts, target) {
   if (!target || target === "en" || !Array.isArray(texts) || !texts.length) return texts || [];
   const clean = texts.map(value => String(value ?? ""));
   try {
-    const response = await fetch("/api/translate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target, texts: clean })
-    });
-    if (!response.ok) return clean;
-    const data = await response.json();
+    const data = await apiRequest("/translate", { method: "POST", body: { target, texts: clean } });
     return Array.isArray(data.translations) ? data.translations.map((value, i) => value || clean[i]) : clean;
   } catch {
     return clean;
@@ -89,6 +85,7 @@ export async function translateAnimeItems(items, lang) {
     add(item, "description");
     add(item, "excerpt");
     add(item, "titleText");
+    if (typeof item?.title === "string") add(item, "title");
   }
   if (!targets.length) return items;
   const translated = await translateTexts(targets, lang);
