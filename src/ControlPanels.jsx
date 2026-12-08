@@ -50,7 +50,7 @@ export function UserPanel({ account, lang = "en", onAccountChange }) {
 }
 
 export function AdminPanel({ account, lang = "en" }) {
-  const fa = lang === "fa", t = labels[fa ? "fa" : "en"];
+  const fa = lang === "fa", t = labels[lang] || labels.en;
   const [overview,setOverview] = useState(null), [users,setUsers] = useState([]), [kind,setKind] = useState("topics"), [items,setItems] = useState([]), [audit,setAudit] = useState([]), [emailQueue,setEmailQueue] = useState([]);
   const [busy,setBusy] = useState(false), [error,setError] = useState("");
   const superAdmin = account?.role === "super_admin", admin = ["admin","super_admin"].includes(account?.role);
