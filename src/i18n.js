@@ -68,8 +68,9 @@ export async function translateTexts(texts, target) {
   try {
     const output = [];
     for (let i=0;i<clean.length;i+=20) {
-      const data = await apiRequest("/translate", { method: "POST", body: { target, texts: clean.slice(i,i+20) } });
-      output.push(...(Array.isArray(data.translations) ? data.translations : clean.slice(i,i+20)));
+      const chunk = clean.slice(i,i+20);
+      const data = await apiRequest("/translate", { method: "POST", body: { target, texts: chunk } });
+      output.push(...chunk.map((original,index)=>data.translations?.[index] || original));
     }
     return output.map((value,i)=>value||clean[i]);
   } catch {
