@@ -11,23 +11,15 @@ import AccountModal from "./AccountModal";
 import { UserPanel, AdminPanel } from "./ControlPanels";
 import { VideoFeed, CreationsGallery } from "./MediaHub";
 import SocialHub from "./SocialHub";
+import { UI, getUiLanguage, translateAnimeItems, genreLabel } from "./i18n";
+import LanguagePicker from "./LanguagePicker";
+import NewsCenter from "./NewsCenter";
 
 const GENRES = ["Action","Adventure","Comedy","Drama","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"];
-const translations = {
-  en: {
-    home:"Home", discover:"Discover", characters:"Characters", genres:"Genres", news:"Anime News", favorites:"Favorites", forum:"Forum",
-    search:"Search anime, characters, genres...", heroKicker:"YOUR GATEWAY TO ANIME", heroTitle:"Discover your next", heroAccent:"favorite story.", heroText:"Explore thousands of anime, meet unforgettable characters, and find your next obsession.",
-    trending:"Trending now", popular:"Popular anime", seasonal:"This season", explore:"Explore anime", seeAll:"See all", searchTitle:"Search the universe", searchHint:"Find anime titles or characters by name.", anime:"Anime", character:"Characters", genre:"Genre", results:"Results", noResults:"No results found. Try another search.", loading:"Loading the anime universe…", retry:"Try again", score:"Score", episodes:"Episodes", year:"Year", studio:"Studio", status:"Status", synopsis:"Synopsis", charactersIn:"Characters", recommendations:"You may also like", readMore:"Read more", saved:"Saved", save:"Save", remove:"Remove", newsHint:"Recent articles from Jikan's anime news feed.", topRated:"Top rated", random:"Surprise me", viewDetails:"View details", prev:"Previous", next:"Next", footer:"Made for anime fans, by anime fans.", apiNote:"Data provided by AniList and Jikan.", emptyFav:"Your list is waiting for its first anime.", searchPlaceholder:"Type at least 2 characters…", allGenres:"Choose a genre", animeNews:"Latest anime updates", noNews:"No recent articles found for this title.", openSource:"Open source", airing:"Airing", finished:"Finished", notYet:"Not yet aired", unknown:"Unknown", language:"Language"
-  },
-  fa: {
-    home:"خانه", discover:"کشف انیمه", characters:"شخصیت‌ها", genres:"ژانرها", news:"اخبار انیمه", favorites:"علاقه‌مندی‌ها", forum:"انجمن",
-    search:"جستجوی انیمه، شخصیت یا ژانر...", heroKicker:"دروازه ورود به دنیای انیمه", heroTitle:"داستان موردعلاقه بعدی‌ات را", heroAccent:"کشف کن.", heroText:"هزاران انیمه را بگرد، با شخصیت‌های فراموش‌نشدنی آشنا شو و انیمه بعدی‌ات را پیدا کن.",
-    trending:"محبوب‌های داغ", popular:"محبوب‌ترین انیمه‌ها", seasonal:"فصل جاری", explore:"کاوش در انیمه‌ها", seeAll:"مشاهده همه", searchTitle:"در جهان انیمه جستجو کن", searchHint:"نام انیمه یا شخصیت موردنظرت را وارد کن.", anime:"انیمه", character:"شخصیت‌ها", genre:"ژانر", results:"نتایج", noResults:"نتیجه‌ای پیدا نشد. عبارت دیگری را امتحان کن.", loading:"در حال بارگذاری دنیای انیمه…", retry:"تلاش دوباره", score:"امتیاز", episodes:"قسمت", year:"سال", studio:"استودیو", status:"وضعیت", synopsis:"خلاصه داستان", charactersIn:"شخصیت‌ها", recommendations:"شاید این‌ها را هم دوست داشته باشی", readMore:"ادامه مطلب", saved:"ذخیره شد", save:"ذخیره", remove:"حذف", newsHint:"خبرهای تازه از فید خبری Jikan.", topRated:"بالاترین امتیاز", random:"یه چیزی پیشنهاد بده", viewDetails:"جزئیات", prev:"قبلی", next:"بعدی", footer:"ساخته‌شده برای طرفداران انیمه.", apiNote:"اطلاعات از AniList و Jikan دریافت می‌شود.", emptyFav:"هنوز انیمه‌ای به فهرستت اضافه نکرده‌ای.", searchPlaceholder:"حداقل دو حرف وارد کن…", allGenres:"یک ژانر انتخاب کن", animeNews:"آخرین خبرهای انیمه", noNews:"خبر تازه‌ای برای این عنوان پیدا نشد.", openSource:"مشاهده منبع", airing:"در حال پخش", finished:"پایان‌یافته", notYet:"هنوز پخش نشده", unknown:"نامشخص", language:"زبان"
-  }
-};
+const translations = UI;
 
 function titleOf(item, lang) {
-  return item?.title?.english || item?.title?.romaji || item?.title?.native || "Untitled";
+  return lang === "ja" ? (item?.title?.native || item?.title?.romaji || item?.title?.english || "Untitled") : (item?.title?.english || item?.title?.romaji || item?.title?.native || "Untitled");
 }
 function statusText(status, t) {
   return ({ RELEASING:t.airing, FINISHED:t.finished, NOT_YET_RELEASED:t.notYet })[status] || t.unknown;
@@ -37,7 +29,7 @@ function cleanDescription(text = "") {
 }
 
 function Poster({ item, onClick, saved, onSave, lang }) {
-  const t = translations[lang];
+  const t = getUiLanguage(lang);
   const image = item?.coverImage?.large || item?.coverImage?.extraLarge || item?.images?.jpg?.large_image_url || item?.images?.jpg?.image_url;
   const title = item?.title ? titleOf(item, lang) : item?.title || item?.name || "Unknown";
   const score = item?.averageScore ? (item.averageScore / 10).toFixed(1) : item?.score;
@@ -65,22 +57,27 @@ function Section({ title, subtitle, children, onSeeAll, t }) {
 }
 
 export default function App() {
-  const [lang, setLang] = useState(() => localStorage.getItem("av-lang") || "en");
+  const [lang, setLang] = useState(() => UI[localStorage.getItem("av-lang")] ? localStorage.getItem("av-lang") : "en");
+  const [languageOpen, setLanguageOpen] = useState(false);
   const [page, setPage] = useState("home");
   const [home, setHome] = useState(null);
+  const [homeOriginal, setHomeOriginal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [searchType, setSearchType] = useState("anime");
   const [results, setResults] = useState([]);
+  const [resultsOriginal, setResultsOriginal] = useState([]);
   const [pageInfo, setPageInfo] = useState(null);
   const [resultPage, setResultPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [selectedGenre, setSelectedGenre] = useState("");
   const [detail, setDetail] = useState(null);
+  const [detailOriginal, setDetailOriginal] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [favorites, setFavorites] = useState(() => JSON.parse(localStorage.getItem("av-favorites") || "[]"));
   const [news, setNews] = useState([]);
+  const [newsOriginal, setNewsOriginal] = useState([]);
   const [newsBusy, setNewsBusy] = useState(false);
   const [newsLoaded, setNewsLoaded] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -118,11 +115,12 @@ export default function App() {
 
   async function loadHome() {
     setLoading(true); setError("");
-    try { setHome(await getHomeData()); }
+    try { const data = await getHomeData(); setHomeOriginal(data); }
     catch (e) { setError(e.message || "Could not load catalog."); }
     finally { setLoading(false); }
   }
   useEffect(() => { loadHome(); }, []);
+  useEffect(() => { if (homeOriginal) { const data = structuredClone(homeOriginal); Promise.all([data.trending?.media, data.popular?.media, data.seasonal?.media].filter(Boolean).map(items => translateAnimeItems(items, lang))).then(() => setHome(data)); } }, [homeOriginal, lang]);
 
   const favoriteIds = useMemo(() => new Set(favorites.map(x => x.id)), [favorites]);
   async function toggleFavorite(item) {
@@ -142,8 +140,8 @@ export default function App() {
 
   async function openDetail(item) {
     if (!item?.id) return;
-    setDetailLoading(true); setDetail(item);
-    try { setDetail(await getAnimeDetail(item.id)); }
+    setDetailLoading(true); setDetail(item); setDetailOriginal(null);
+    try { const data = await getAnimeDetail(item.id); setDetailOriginal(data); }
     catch { setDetail(item); }
     finally { setDetailLoading(false); }
   }
@@ -153,7 +151,8 @@ export default function App() {
     setPage("search"); setBusy(true); setError(""); setResultPage(p);
     try {
       const data = type === "character" ? await searchCharacters(term.trim(), p) : await searchAnime(term.trim(), p);
-      setResults(type === "character" ? data.characters : data.media);
+      const items = type === "character" ? data.characters : data.media;
+      setResultsOriginal(items);
       setPageInfo(data.pageInfo);
     } catch (e) { setError(e.message); setResults([]); }
     finally { setBusy(false); }
@@ -161,13 +160,13 @@ export default function App() {
 
   async function chooseGenre(genre, p = 1) {
     setSelectedGenre(genre); setPage("genre"); setBusy(true); setError(""); setResultPage(p);
-    try { const data = await getAnimeByGenre(genre, p); setResults(data.media); setPageInfo(data.pageInfo); }
+    try { const data = await getAnimeByGenre(genre, p); setResultsOriginal(data.media); setPageInfo(data.pageInfo); }
     catch (e) { setError(e.message); setResults([]); }
     finally { setBusy(false); }
   }
 
-  async function loadNews() {
-    if (newsLoaded || newsBusy) return;
+  async function loadNews(force = false) {
+    if ((newsLoaded && !force) || newsBusy) return;
     setNewsBusy(true);
     try {
       const top = await getTopJikan();
@@ -177,10 +176,26 @@ export default function App() {
         catch { return []; }
       }));
       const merged = batches.flat().sort((a,b) => new Date(b.date)-new Date(a.date)).slice(0, 18);
-      setNews(merged); setNewsLoaded(true);
+      setNewsOriginal(merged); setNewsLoaded(true);
     } catch (e) { setError(e.message); }
     finally { setNewsBusy(false); }
   }
+
+  useEffect(() => {
+    let active=true;
+    if (!resultsOriginal.length) { setResults([]); return; }
+    const items=structuredClone(resultsOriginal);
+    translateAnimeItems(items,lang).then(value=>{if(active)setResults(value);});
+    return ()=>{active=false;};
+  }, [resultsOriginal,lang]);
+  useEffect(() => {
+    let active=true;
+    if (!detailOriginal) return;
+    const item=structuredClone(detailOriginal);
+    translateAnimeItems([item],lang).then(value=>{if(active)setDetail(value[0]);});
+    return ()=>{active=false;};
+  }, [detailOriginal,lang]);
+  useEffect(() => { if (newsOriginal.length) { const items = structuredClone(newsOriginal); translateAnimeItems(items, lang).then(setNews); } }, [newsOriginal, lang]);
 
   function navigate(next) { setPage(next); setMobileMenu(false); setError(""); if (next === "news") loadNews(); }
   function randomAnime() {
@@ -191,18 +206,18 @@ export default function App() {
   const navItems = [
     ["home",t.home,Compass],["discover",t.discover,Search],["characters",t.characters,UserRound],
     ["genres",t.genres,Layers],["news",t.news,Newspaper],
-    ["videos", lang === "fa" ? "فید ویدئو" : "Video Feed", Clapperboard],
-    ["creations", lang === "fa" ? "آثار کاربران" : "Creations", Images],
-    ["forum",t.forum,MessageCircle],["social", lang === "fa" ? "ارتباط کاربران" : "Community", MessageCircle],["favorites",t.favorites,Heart],
-    ...(account ? [["account", lang === "fa" ? "پنل کاربری" : "My account", UserRound]] : []),
-    ...(account && ["moderator","admin","super_admin"].includes(account.role) ? [["admin", lang === "fa" ? "پنل مدیریت" : "Admin panel", ShieldCheck]] : [])
+    ["videos",t.videos,Clapperboard],
+    ["creations",t.creations,Images],
+    ["forum",t.forum,MessageCircle],["social",t.social,MessageCircle],["favorites",t.favorites,Heart],
+    ...(account ? [["account", t.account, UserRound]] : []),
+    ...(account && ["moderator","admin","super_admin"].includes(account.role) ? [["admin", t.admin, ShieldCheck]] : [])
   ];
 
   function renderGrid(items, characterMode = false) {
     if (!items?.length) return <div className="empty-state"><Search size={28}/><p>{t.noResults}</p></div>;
     return <div className="poster-grid">{items.map(item => characterMode ? <article className="character-card" key={item.id}>
       <img src={item.image?.large} alt={item.name?.full} loading="lazy"/>
-      <div className="character-copy"><h3>{item.name?.full}</h3><p>{(item.media?.nodes || []).map(m => m.title.english || m.title.romaji).filter(Boolean).join(" · ")}</p>
+      <div className="character-copy"><h3>{lang === "ja" ? (item.name?.native || item.name?.full) : item.name?.full}</h3><p>{(item.media?.nodes || []).map(m => lang === "ja" ? (m.title.native || m.title.romaji || m.title.english) : (m.title.english || m.title.romaji)).filter(Boolean).join(" · ")}</p>
       {item.siteUrl && <a href={item.siteUrl} target="_blank" rel="noreferrer">{t.openSource} <ExternalLink size={13}/></a>}</div>
     </article> : <Poster key={item.id} item={item} lang={lang} saved={favoriteIds.has(item.id)} onSave={() => toggleFavorite(item)} onClick={() => openDetail(item)}/>)}</div>;
   }
@@ -224,7 +239,7 @@ export default function App() {
         <button className="mobile-menu" onClick={()=>setMobileMenu(true)}><Menu/></button>
         <div className="breadcrumb"><span>ANIME NIGHT</span><ChevronRight size={14}/><strong>{navItems.find(n=>n[0]===page)?.[1] || (page==="genre"?selectedGenre:t.discover)}</strong></div>
         <div className="top-actions">
-          <button className="language-btn" onClick={()=>setLang(lang==="en"?"fa":"en")}><Globe2 size={16}/>{lang==="en"?"فارسی":"English"}</button>
+          <LanguagePicker lang={lang} open={languageOpen} onToggle={()=>setLanguageOpen(v=>!v)} onClose={()=>setLanguageOpen(false)} onSelect={setLang}/>
           <button className="avatar account-avatar" onClick={()=>setShowAccount(true)} title={account ? account.username : (rtl ? "ورود / ثبت‌نام" : "Sign in / Register")}>{account?.avatarUrl ? <img src={account.avatarUrl} alt="" style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:"50%"}}/> : account ? <span>{(account.displayName || account.username).slice(0,1).toUpperCase()}</span> : <UserRound size={17}/>}</button>
         </div>
       </header>
@@ -262,7 +277,7 @@ export default function App() {
 
         {page==="characters" && <section className="listing-page"><PageTitle kicker="CHARACTER DATABASE" title={t.characters} subtitle={t.searchHint}/><div className="search-panel"><div className="search-field"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==="Enter"&&runSearch(query,"character")} placeholder={t.searchPlaceholder}/><button onClick={()=>{setSearchType("character");runSearch(query,"character");}}>{t.discover}</button></div></div>{busy?<Loading text={t.loading}/>:renderGrid(results,true)}</section>}
 
-        {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{g}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{selectedGenre}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
+        {page==="genres" && <section className="listing-page"><PageTitle kicker="EXPLORE BY MOOD" title={t.genres} subtitle={rtl?"حال‌وهوای موردعلاقه‌ات را انتخاب کن":"Pick a mood and find your next watch."}/><div className="genre-grid">{GENRES.map((g,i)=><button key={g} className={`genre-chip genre-${i%6} ${selectedGenre===g?"active":""}`} onClick={()=>chooseGenre(g)}><span>{["⚔️","🧭","😂","🎭","✨","🌙"][i%6]}</span>{genreLabel(g,lang)}<ArrowUpRight size={15}/></button>)}</div>{selectedGenre && <div className="genre-results"><div className="results-head"><h2>{genreLabel(selectedGenre,lang)}</h2>{pageInfo && <span>{pageInfo.currentPage} / {pageInfo.lastPage}</span>}</div>{busy?<Loading text={t.loading}/>:renderGrid(results)}{pageInfo&&<Pagination pageInfo={pageInfo} page={resultPage} onChange={p=>chooseGenre(selectedGenre,p)} t={t}/>}</div>}</section>}
 
         {page==="forum" && <Community lang={lang} account={account} onOpenAccount={()=>setShowAccount(true)}/>}
         {page==="social" && account && <SocialHub account={account} lang={lang}/>}
@@ -275,7 +290,7 @@ export default function App() {
 
         {page==="favorites" && <section className="listing-page"><PageTitle kicker="YOUR COLLECTION" title={t.favorites} subtitle={rtl?"انیمه‌هایی که برای بعد ذخیره کرده‌ای":"Your personal watchlist, saved in this browser."}/>{favorites.length ? <div className="poster-grid">{favorites.map(item=><Poster key={item.id} item={item} lang={lang} saved onSave={()=>toggleFavorite(item)} onClick={()=>openDetail(item)}/>)}</div> : <div className="empty-state large"><Heart size={34}/><h3>{t.emptyFav}</h3><button className="primary-btn" onClick={()=>navigate("discover")}>{t.explore}</button></div>}</section>}
 
-        {page==="news" && <section className="listing-page"><PageTitle kicker="THE LATEST" title={t.animeNews} subtitle={t.newsHint}/>{newsBusy?<Loading text={t.loading}/>:error?<ErrorBox error={error} retry={()=>{setNewsLoaded(false);loadNews();}}/>:news.length ? <div className="news-grid">{news.map((n,i)=><article className="news-card" key={n.mal_id || i}><div className="news-image">{n.animeImage?<img src={n.animeImage} alt=""/>:<div className="poster-placeholder"><Newspaper/></div>}<span>{n.animeTitle}</span></div><div className="news-copy"><small>{n.date ? new Date(n.date).toLocaleDateString(lang==="fa"?"fa-IR":"en-US"):""}</small><h3>{n.title}</h3><p>{n.excerpt || n.title}</p><a href={n.url} target="_blank" rel="noreferrer">{t.readMore} <ExternalLink size={14}/></a></div></article>)}</div>:<div className="empty-state"><Newspaper/><p>{t.noNews}</p><button className="ghost-btn" onClick={()=>{setNewsLoaded(false);loadNews();}}><RefreshCw size={15}/>{t.retry}</button></div>}</section>}
+        {page==="news" && <NewsCenter lang={lang} externalNews={news} busy={newsBusy} error={error} onRetry={()=>loadNews(true)}/>}
       </div>
       <footer className="footer"><span>© 2026 ANIME NIGHT</span><span>{t.footer}</span><span>{t.apiNote}</span></footer>
     </main>

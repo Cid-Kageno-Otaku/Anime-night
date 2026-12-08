@@ -76,7 +76,7 @@ export async function searchCharacters(term, page = 1) {
           description(asHtml: false)
           favourites siteUrl
           media(perPage: 3, sort: POPULARITY_DESC) {
-            nodes { id title { romaji english } type }
+            nodes { id title { romaji english native } type }
           }
         }
       }
@@ -103,7 +103,7 @@ export async function getAnimeDetail(id) {
       ${MEDIA_FIELDS}
       relations { edges { relationType(version: 2) node { id type title { romaji english } format } } }
       characters(sort: ROLE, perPage: 12) {
-        edges { role node { id name { full } image { large } } }
+        edges { role node { id name { full native } image { large } } }
       }
       recommendations(perPage: 6, sort: RATING) {
         nodes { mediaRecommendation { id title { romaji english } coverImage { large } averageScore } }

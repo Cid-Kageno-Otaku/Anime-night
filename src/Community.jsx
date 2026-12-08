@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MessageCircle, Users, Plus, Lock, Globe, Send, Heart, ArrowLeft, Trash2, UserRound, X } from "lucide-react";
 import { communityApi, getCommunityIdentity } from "./communityApi";
+import { localize, localeFor } from "./i18n";
 
 const USER_STORE = "anime-night-display-name";
-const dateText = (value, fa) => new Date(value).toLocaleString(fa ? "fa-IR" : "en-US");
+const dateText = (value, lang) => new Date(value).toLocaleString(localeFor(lang));
 const errorText = (error, fa) => error?.message || (fa ? "خطا در ارتباط با سرور" : "Could not connect to the server");
 
 export function AnimeComments({ anime, lang, account, onOpenAccount }) {
@@ -48,17 +49,17 @@ export function AnimeComments({ anime, lang, account, onOpenAccount }) {
   }
 
   return <section className="an-comments">
-    <div className="community-section-title"><div><h3>{fa ? "نظرات کاربران" : "Community comments"}</h3><p>{fa ? "دیدگاهت درباره این انیمه را بنویس." : "Share your thoughts about this anime."}</p></div><span>{comments.length}</span></div>
+    <div className="community-section-title"><div><h3>{localize(lang, "نظرات کاربران", "Community comments")}</h3><p>{localize(lang, "دیدگاهت درباره این انیمه را بنویس.", "Share your thoughts about this anime.")}</p></div><span>{comments.length}</span></div>
     <form className="community-compose compact" onSubmit={addComment}>
-      {account ? <input value={account.username} readOnly aria-label={fa ? "نام کاربری" : "Username"}/> : <button type="button" className="account-required-prompt" onClick={onOpenAccount}>{fa ? "برای ثبت نظر وارد حساب شو" : "Sign in to post a comment"}</button>}
-      <textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder={fa ? "نظر خودت را بنویس..." : "Write a comment..."} maxLength={1200}/>
-      <button className="community-primary" disabled={!account || !draft.trim() || busy}><Send size={15}/>{fa ? "ارسال نظر" : "Post comment"}</button>
+      {account ? <input value={account.username} readOnly aria-label={localize(lang, "نام کاربری", "Username")}/> : <button type="button" className="account-required-prompt" onClick={onOpenAccount}>{localize(lang, "برای ثبت نظر وارد حساب شو", "Sign in to post a comment")}</button>}
+      <textarea value={draft} onChange={e=>setDraft(e.target.value)} placeholder={localize(lang, "نظر خودت را بنویس...", "Write a comment...")} maxLength={1200}/>
+      <button className="community-primary" disabled={!account || !draft.trim() || busy}><Send size={15}/>{localize(lang, "ارسال نظر", "Post comment")}</button>
     </form>
     {error && <div className="community-local-note">{error}</div>}
     <div className="community-list">
-      {comments.length === 0 && <div className="community-empty">{fa ? "هنوز نظری ثبت نشده؛ اولین نفر باش!" : "No comments yet. Start the conversation."}</div>}
+      {comments.length === 0 && <div className="community-empty">{localize(lang, "هنوز نظری ثبت نشده؛ اولین نفر باش!", "No comments yet. Start the conversation.")}</div>}
       {comments.map(c=><article className="community-post small-post" key={c.id}>
-        <div className="community-post-head"><div className="community-avatar">{String(c.author || "?").slice(0,1).toUpperCase()}</div><div><strong>{c.author}</strong><small>{dateText(c.createdAt, fa)}</small></div>{account && <button className="community-icon-btn danger" title={fa ? "حذف" : "Delete"} onClick={()=>removeComment(c.id)}><Trash2 size={14}/></button>}</div>
+        <div className="community-post-head"><div className="community-avatar">{String(c.author || "?").slice(0,1).toUpperCase()}</div><div><strong>{c.author}</strong><small>{dateText(c.createdAt, lang)}</small></div>{account && <button className="community-icon-btn danger" title={localize(lang, "حذف", "Delete")} onClick={()=>removeComment(c.id)}><Trash2 size={14}/></button>}</div>
         <p>{c.content}</p>
       </article>)}
     </div>
@@ -179,7 +180,7 @@ export default function Community({ lang, account, onOpenAccount }) {
   }
 
   async function deleteGroup(group) {
-    if (!window.confirm(fa ? "گروه و تمام موضوعاتش حذف شود؟" : "Delete this group and all its topics?")) return;
+    if (!window.confirm(localize(lang, "گروه و تمام موضوعاتش حذف شود؟", "Delete this group and all its topics?"))) return;
     try {
       await communityApi.deleteGroup(getCommunityIdentity(name), group.id);
       setActiveGroup(null); await loadData();
@@ -193,42 +194,42 @@ export default function Community({ lang, account, onOpenAccount }) {
 
   return <section className="community-page">
     <div className="community-hero">
-      <div><div className="eyebrow"><span className="eyebrow-dot"/>{fa ? "جامعه طرفداران انیمه" : "ANIME FAN COMMUNITY"}</div>
-        <h1>{fa ? "تالار گفت‌وگوی" : "The Anime"} <em>{fa ? "Anime Night" : "Community"}</em></h1>
-        <p>{fa ? "از بحث آزاد شروع کن، موضوع بساز یا جامعه اختصاصی خودت را تشکیل بده." : "Start with free discussion, create a topic, or build your own community."}</p>
+      <div><div className="eyebrow"><span className="eyebrow-dot"/>{localize(lang, "جامعه طرفداران انیمه", "ANIME FAN COMMUNITY")}</div>
+        <h1>{localize(lang, "تالار گفت‌وگوی", "The Anime")} <em>{localize(lang, "Anime Night", "Community")}</em></h1>
+        <p>{localize(lang, "از بحث آزاد شروع کن، موضوع بساز یا جامعه اختصاصی خودت را تشکیل بده.", "Start with free discussion, create a topic, or build your own community.")}</p>
       </div>
       <div className="community-hero-icon"><MessageCircle size={42}/><Users size={27}/></div>
     </div>
     <div className="community-toolbar">
       <div className="community-tabs">
-        <button className={tab==="free"?"active":""} onClick={()=>{setTab("free");setActiveGroup(null);loadData();}}><MessageCircle size={16}/>{fa?"گفت‌وگوی آزاد":"Free Discussion"}</button>
-        <button className={tab==="groups"?"active":""} onClick={()=>{setTab("groups");setActiveGroup(null);loadData();}}><Users size={16}/>{fa?"گروه‌ها":"Groups"}</button>
+        <button className={tab==="free"?"active":""} onClick={()=>{setTab("free");setActiveGroup(null);loadData();}}><MessageCircle size={16}/>{localize(lang, "گفت‌وگوی آزاد", "Free Discussion")}</button>
+        <button className={tab==="groups"?"active":""} onClick={()=>{setTab("groups");setActiveGroup(null);loadData();}}><Users size={16}/>{localize(lang, "گروه‌ها", "Groups")}</button>
       </div>
       <div className="community-actions">
-        {account ? <input value={account.username} readOnly aria-label={fa ? "نام کاربری" : "Username"}/> : <button className="community-secondary" onClick={onOpenAccount}><UserRound size={16}/>{fa ? "ورود یا ساخت حساب" : "Sign in / Register"}</button>}
-        {tab==="groups" && <button className="community-secondary" onClick={()=>setShowGroup(true)}><Plus size={16}/>{fa?"ساخت گروه":"Create group"}</button>}
-        {(tab==="free" || activeGroup) && <button className="community-primary" onClick={()=>setShowTopic(true)}><Plus size={16}/>{fa?"موضوع جدید":"New topic"}</button>}
+        {account ? <input value={account.username} readOnly aria-label={localize(lang, "نام کاربری", "Username")}/> : <button className="community-secondary" onClick={onOpenAccount}><UserRound size={16}/>{localize(lang, "ورود یا ساخت حساب", "Sign in / Register")}</button>}
+        {tab==="groups" && <button className="community-secondary" onClick={()=>setShowGroup(true)}><Plus size={16}/>{localize(lang, "ساخت گروه", "Create group")}</button>}
+        {(tab==="free" || activeGroup) && <button className="community-primary" onClick={()=>setShowTopic(true)}><Plus size={16}/>{localize(lang, "موضوع جدید", "New topic")}</button>}
       </div>
     </div>
-    {error && <div className="community-local-note">{error}<button onClick={()=>loadData(tab==="groups"?activeGroup?.id:null)}>{fa?"تلاش دوباره":"Retry"}</button></div>}
+    {error && <div className="community-local-note">{error}<button onClick={()=>loadData(tab==="groups"?activeGroup?.id:null)}>{localize(lang, "تلاش دوباره", "Retry")}</button></div>}
     {tab==="groups" && !activeGroup && <div className="community-groups">
-      {visibleGroups.length===0 && <div className="community-empty wide">{fa?"هنوز گروه عمومی‌ای ساخته نشده. اولین گروه را ایجاد کن!":"No groups yet. Create the first community!"}</div>}
+      {visibleGroups.length===0 && <div className="community-empty wide">{localize(lang, "هنوز گروه عمومی‌ای ساخته نشده. اولین گروه را ایجاد کن!", "No groups yet. Create the first community!")}</div>}
       {visibleGroups.map(g=><button className="community-group-card" key={g.id} onClick={()=>openGroup(g)}>
-        <div className="group-card-icon"><Users size={22}/></div><div className="group-card-copy"><h3>{g.name}</h3><p>{g.description || (fa?"بدون توضیحات":"No description")}</p><small>{g.visibility==="public"?<><Globe size={12}/>{fa?"عمومی":"Public"}</>:<><Lock size={12}/>{fa?"خصوصی":"Private"}</>}</small></div><span className="group-topic-count">{g.memberCount || 0} {fa?"عضو":"members"}</span></button>)}
+        <div className="group-card-icon"><Users size={22}/></div><div className="group-card-copy"><h3>{g.name}</h3><p>{g.description || (localize(lang, "بدون توضیحات", "No description"))}</p><small>{g.visibility==="public"?<><Globe size={12}/>{localize(lang, "عمومی", "Public")}</>:<><Lock size={12}/>{localize(lang, "خصوصی", "Private")}</>}</small></div><span className="group-topic-count">{g.memberCount || 0} {localize(lang, "عضو", "members")}</span></button>)}
     </div>}
-    {tab==="groups" && activeGroup && <div className="active-group-head"><button className="community-back" onClick={()=>{setActiveGroup(null);loadData();}}><ArrowLeft size={16}/>{fa?"همه گروه‌ها":"All groups"}</button><div><h2>{activeGroup.name}</h2><p>{activeGroup.description || activeGroup.about}</p><small>{activeGroup.visibility==="public"?(fa?"گروه عمومی":"Public group"):(fa?"گروه خصوصی":"Private group")}</small></div>{activeGroup.clientId===identity.clientId && <button className="community-icon-btn danger" onClick={()=>deleteGroup(activeGroup)}><Trash2 size={16}/></button>}</div>}
+    {tab==="groups" && activeGroup && <div className="active-group-head"><button className="community-back" onClick={()=>{setActiveGroup(null);loadData();}}><ArrowLeft size={16}/>{localize(lang, "همه گروه‌ها", "All groups")}</button><div><h2>{activeGroup.name}</h2><p>{activeGroup.description || activeGroup.about}</p><small>{activeGroup.visibility==="public"?(localize(lang, "گروه عمومی", "Public group")):(localize(lang, "گروه خصوصی", "Private group"))}</small></div>{activeGroup.clientId===identity.clientId && <button className="community-icon-btn danger" onClick={()=>deleteGroup(activeGroup)}><Trash2 size={16}/></button>}</div>}
     {(tab==="free" || activeGroup) && <div className="community-topic-list">
-      {busy && <div className="community-empty wide">{fa?"در حال دریافت اطلاعات...":"Loading community..."}</div>}
-      {!busy && topics.length===0 && <div className="community-empty wide"><MessageCircle size={28}/><strong>{fa?"هنوز موضوعی وجود ندارد":"No discussions yet"}</strong><span>{fa?"اولین موضوع را ایجاد کن و گفتگو را شروع کن.":"Create the first topic and get the conversation started."}</span></div>}
+      {busy && <div className="community-empty wide">{localize(lang, "در حال دریافت اطلاعات...", "Loading community...")}</div>}
+      {!busy && topics.length===0 && <div className="community-empty wide"><MessageCircle size={28}/><strong>{localize(lang, "هنوز موضوعی وجود ندارد", "No discussions yet")}</strong><span>{localize(lang, "اولین موضوع را ایجاد کن و گفتگو را شروع کن.", "Create the first topic and get the conversation started.")}</span></div>}
       {topics.map(t=><article className="community-topic" key={t.id}>
-        <div className="topic-main"><div className="community-avatar">{String(t.author || "?").slice(0,1).toUpperCase()}</div><div className="topic-content"><div className="topic-meta"><strong>{t.author}</strong><span>{date(t.createdAt)}</span></div><h3>{t.title}</h3><p>{t.content}</p><div className="topic-controls"><button onClick={()=>toggleLike(t.id)} className={t.liked?"liked":""}><Heart size={15}/>{t.likes}</button><span><MessageCircle size={15}/>{(replies[t.id] || []).length} {fa?"پاسخ":"replies"}</span>{t.clientId===identity.clientId && <button className="topic-delete" onClick={()=>deleteTopic(t.id)}><Trash2 size={14}/>{fa?"حذف":"Delete"}</button>}</div>
+        <div className="topic-main"><div className="community-avatar">{String(t.author || "?").slice(0,1).toUpperCase()}</div><div className="topic-content"><div className="topic-meta"><strong>{t.author}</strong><span>{date(t.createdAt)}</span></div><h3>{t.title}</h3><p>{t.content}</p><div className="topic-controls"><button onClick={()=>toggleLike(t.id)} className={t.liked?"liked":""}><Heart size={15}/>{t.likes}</button><span><MessageCircle size={15}/>{(replies[t.id] || []).length} {localize(lang, "پاسخ", "replies")}</span>{t.clientId===identity.clientId && <button className="topic-delete" onClick={()=>deleteTopic(t.id)}><Trash2 size={14}/>{localize(lang, "حذف", "Delete")}</button>}</div>
           <div className="topic-replies">{(replies[t.id] || []).map(r=><div className="topic-reply" key={r.id}><div className="reply-avatar">{String(r.author || "?").slice(0,1).toUpperCase()}</div><div><div className="topic-meta"><strong>{r.author}</strong><span>{date(r.createdAt)}</span></div><p>{r.content}</p></div></div>)}</div>
-          <form className="reply-form" onSubmit={e=>{e.preventDefault();addReply(t.id);}}><input value={replyDrafts[t.id]||""} onChange={e=>setReplyDrafts(old=>({...old,[t.id]:e.target.value}))} placeholder={fa?"پاسخ خود را بنویس...":"Write a reply..."} maxLength={1200}/><button disabled={!(replyDrafts[t.id]||"").trim() || !displayName}><Send size={15}/></button></form>
+          <form className="reply-form" onSubmit={e=>{e.preventDefault();addReply(t.id);}}><input value={replyDrafts[t.id]||""} onChange={e=>setReplyDrafts(old=>({...old,[t.id]:e.target.value}))} placeholder={localize(lang, "پاسخ خود را بنویس...", "Write a reply...")} maxLength={1200}/><button disabled={!(replyDrafts[t.id]||"").trim() || !displayName}><Send size={15}/></button></form>
         </div></div>
       </article>)}
     </div>}
-    {showTopic && <div className="community-modal-backdrop" onClick={()=>setShowTopic(false)}><form className="community-modal" onClick={e=>e.stopPropagation()} onSubmit={createTopic}><button type="button" className="community-modal-close" onClick={()=>setShowTopic(false)}><X/></button><h2>{fa?"ایجاد موضوع جدید":"Create a discussion"}</h2><label>{fa?"عنوان":"Title"}<input value={title} onChange={e=>setTitle(e.target.value)} required maxLength={120}/></label><label>{fa?"متن موضوع":"Post"}<textarea value={body} onChange={e=>setBody(e.target.value)} required maxLength={5000}/></label><button className="community-primary" disabled={!displayName || busy}><Plus size={16}/>{fa?"انتشار موضوع":"Publish topic"}</button>{!displayName&&<small>{fa?"ابتدا نام نمایشی خود را وارد کن.":"Enter a display name first."}</small>}</form></div>}
-    {showGroup && <div className="community-modal-backdrop" onClick={()=>setShowGroup(false)}><form className="community-modal" onClick={e=>e.stopPropagation()} onSubmit={createGroup}><button type="button" className="community-modal-close" onClick={()=>setShowGroup(false)}><X/></button><h2>{fa?"ساخت گروه جدید":"Create a group"}</h2><label>{fa?"نام گروه":"Group name"}<input value={groupName} onChange={e=>setGroupName(e.target.value)} required maxLength={60}/></label><label>{fa?"توضیحات":"Description"}<textarea value={groupAbout} onChange={e=>setGroupAbout(e.target.value)} maxLength={500}/></label><fieldset className="visibility-choice"><legend>{fa?"نوع دسترسی":"Visibility"}</legend><label><input type="radio" checked={visibility==="public"} onChange={()=>setVisibility("public")}/><Globe size={16}/><span><b>{fa?"عمومی":"Public"}</b><small>{fa?"همه می‌توانند گروه را ببینند.":"Everyone can discover the group."}</small></span></label><label><input type="radio" checked={visibility==="private"} onChange={()=>setVisibility("private")}/><Lock size={16}/><span><b>{fa?"خصوصی":"Private"}</b><small>{fa?"گروه خصوصی است؛ ورود کاربران دیگر نیازمند سازوکار تأیید مالک است.":"Private groups are owner-only until an approval workflow is implemented."}</small></span></label></fieldset><button className="community-primary" disabled={!displayName || busy}><Plus size={16}/>{fa?"ساخت گروه":"Create group"}</button>{!displayName&&<small>{fa?"ابتدا نام نمایشی خود را وارد کن.":"Enter a display name first."}</small>}</form></div>}
-    <div className="community-local-note">{fa?"اطلاعات انجمن از سرور دریافت می‌شود. نام نمایشی هنوز حساب کاربری احراز هویت‌شده نیست.":"Community data is stored on the server. Display names are not authenticated accounts."}</div>
+    {showTopic && <div className="community-modal-backdrop" onClick={()=>setShowTopic(false)}><form className="community-modal" onClick={e=>e.stopPropagation()} onSubmit={createTopic}><button type="button" className="community-modal-close" onClick={()=>setShowTopic(false)}><X/></button><h2>{localize(lang, "ایجاد موضوع جدید", "Create a discussion")}</h2><label>{localize(lang, "عنوان", "Title")}<input value={title} onChange={e=>setTitle(e.target.value)} required maxLength={120}/></label><label>{localize(lang, "متن موضوع", "Post")}<textarea value={body} onChange={e=>setBody(e.target.value)} required maxLength={5000}/></label><button className="community-primary" disabled={!displayName || busy}><Plus size={16}/>{localize(lang, "انتشار موضوع", "Publish topic")}</button>{!displayName&&<small>{localize(lang, "ابتدا نام نمایشی خود را وارد کن.", "Enter a display name first.")}</small>}</form></div>}
+    {showGroup && <div className="community-modal-backdrop" onClick={()=>setShowGroup(false)}><form className="community-modal" onClick={e=>e.stopPropagation()} onSubmit={createGroup}><button type="button" className="community-modal-close" onClick={()=>setShowGroup(false)}><X/></button><h2>{localize(lang, "ساخت گروه جدید", "Create a group")}</h2><label>{localize(lang, "نام گروه", "Group name")}<input value={groupName} onChange={e=>setGroupName(e.target.value)} required maxLength={60}/></label><label>{localize(lang, "توضیحات", "Description")}<textarea value={groupAbout} onChange={e=>setGroupAbout(e.target.value)} maxLength={500}/></label><fieldset className="visibility-choice"><legend>{localize(lang, "نوع دسترسی", "Visibility")}</legend><label><input type="radio" checked={visibility==="public"} onChange={()=>setVisibility("public")}/><Globe size={16}/><span><b>{localize(lang, "عمومی", "Public")}</b><small>{localize(lang, "همه می‌توانند گروه را ببینند.", "Everyone can discover the group.")}</small></span></label><label><input type="radio" checked={visibility==="private"} onChange={()=>setVisibility("private")}/><Lock size={16}/><span><b>{localize(lang, "خصوصی", "Private")}</b><small>{localize(lang, "گروه خصوصی است؛ ورود کاربران دیگر نیازمند سازوکار تأیید مالک است.", "Private groups are owner-only until an approval workflow is implemented.")}</small></span></label></fieldset><button className="community-primary" disabled={!displayName || busy}><Plus size={16}/>{localize(lang, "ساخت گروه", "Create group")}</button>{!displayName&&<small>{localize(lang, "ابتدا نام نمایشی خود را وارد کن.", "Enter a display name first.")}</small>}</form></div>}
+    <div className="community-local-note">{localize(lang, "اطلاعات انجمن از سرور دریافت می‌شود. نام نمایشی هنوز حساب کاربری احراز هویت‌شده نیست.", "Community data is stored on the server. Display names are not authenticated accounts.")}</div>
   </section>;
 }

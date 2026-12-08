@@ -94,6 +94,14 @@ const schema = [
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, to_email TEXT NOT NULL,
     subject TEXT NOT NULL, text_body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
     created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS translation_cache (
+    cache_key TEXT NOT NULL, target_language TEXT NOT NULL, translated_text TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (cache_key, target_language)
+  )`,
+  `CREATE TABLE IF NOT EXISTS staff_news (
+    id TEXT PRIMARY KEY, author_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT DEFAULT '', body TEXT NOT NULL,
+    cover_image_url TEXT DEFAULT '', source_url TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'published',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, published_at TEXT NOT NULL
   )`
 ];
 
@@ -290,6 +298,87 @@ async function handleApi(request, env) {
     }catch(e){const attempts=Number(mail.attempts||0)+1,terminal=attempts>=8,delay=Math.min(3600,30*2**Math.min(attempts-1,7));
       await db.prepare("UPDATE email_outbox SET status=?,attempts=?,next_attempt_at=?,last_error=? WHERE id=?").bind(terminal?"failed":"retry",attempts,new Date(Date.now()+delay*1000).toISOString(),String(e?.message||"Delivery failed").slice(0,300),mail.id).run();if(terminal)failed++;else retried++;}}
     return json({success:true,processed:q.results.length,sent,retried,failed});
+  }
+
+
+  // Cached machine translation for API-sourced editorial/catalogue text.
+  if (path === "/api/translate/status" && method === "GET") {
+    return json({ available: Boolean(env.GOOGLE_TRANSLATE_API_KEY || env.DEEPL_API_KEY) });
+  }
+  if (path === "/api/translate" && method === "POST") {
+    const sourceIp=request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() || "unknown";
+    const clientHash=await sha256Hex(sourceIp);
+    const windowStart=Math.floor(Date.now()/60000);
+    const usage=await db.prepare("SELECT window_start AS windowStart,request_count AS requestCount FROM translation_rate_limits WHERE client_hash=?").bind(clientHash).first();
+    if(usage?.windowStart===windowStart && Number(usage.requestCount)>=30) return json({error:"Translation rate limit reached. Try again shortly."},429);
+    const nextCount=usage?.windowStart===windowStart?Number(usage.requestCount)+1:1;
+    await db.prepare("INSERT OR REPLACE INTO translation_rate_limits (client_hash,window_start,request_count) VALUES (?,?,?)").bind(clientHash,windowStart,nextCount).run();
+    const data = await bodyOf(request);
+    const target = String(data?.target || "").toLowerCase();
+    const allowed = ["fa","ja","es","fr","de","pt","ko","zh"];
+    const texts = Array.isArray(data?.texts) ? data.texts.slice(0,20).map(v => String(v ?? "")) : [];
+    if (!allowed.includes(target) || !texts.length || texts.some(v => v.length > 4000) || texts.reduce((n,v)=>n+v.length,0)>24000) {
+      return json({ error: "Invalid translation request" }, 400);
+    }
+    const keys = await Promise.all(texts.map(v => sha256Hex(v)));
+    const cached = await Promise.all(keys.map((key,i)=>db.prepare("SELECT translated_text AS translatedText FROM translation_cache WHERE cache_key=? AND target_language=?").bind(key,target).first()));
+    const translations = texts.map((v,i)=>cached[i]?.translatedText || null);
+    const missing = texts.map((v,i)=>translations[i]===null?i:-1).filter(i=>i>=0);
+    if (missing.length) {
+      let translatedValues = [];
+      if (target === "fa" && env.GOOGLE_TRANSLATE_API_KEY) {
+        const response = await fetch("https://translation.googleapis.com/language/translate/v2?key="+encodeURIComponent(env.GOOGLE_TRANSLATE_API_KEY), {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({q:missing.map(i=>texts[i]),target:"fa",format:"text"})
+        });
+        if (!response.ok) return json({ error:"Translation provider unavailable" }, 502);
+        const payload=await response.json();
+        translatedValues=(payload.data?.translations||[]).map(x=>x.translatedText||"");
+      } else if (target !== "fa" && env.DEEPL_API_KEY) {
+        const targetCode = ({pt:"PT-BR",zh:"ZH"})[target] || target.toUpperCase();
+        const endpoint=env.DEEPL_API_URL || "https://api-free.deepl.com/v2/translate";
+        const response=await fetch(endpoint,{method:"POST",headers:{"Authorization":"DeepL-Auth-Key "+env.DEEPL_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({text:missing.map(i=>texts[i]),target_lang:targetCode,preserve_formatting:true})});
+        if(!response.ok)return json({error:"Translation provider unavailable"},502);
+        const payload=await response.json();
+        translatedValues=(payload.translations||[]).map(x=>x.text||"");
+      } else {
+        return json({available:false,translations:texts},200);
+      }
+      for(let j=0;j<missing.length;j++){
+        const index=missing[j],value=translatedValues[j]||texts[index];
+        translations[index]=value;
+        await db.prepare("INSERT OR REPLACE INTO translation_cache (cache_key,target_language,translated_text,created_at) VALUES (?,?,?,?)").bind(keys[index],target,value,now()).run();
+      }
+    }
+    return json({available:true,translations});
+  }
+
+  // Public staff newsroom and role-protected publishing.
+  if (path === "/api/staff-news" && method === "GET") {
+    const result=await db.prepare("SELECT n.id,n.title,n.summary,n.body,n.cover_image_url AS coverImageUrl,n.source_url AS sourceUrl,n.created_at AS createdAt,n.published_at AS publishedAt,u.username AS author FROM staff_news n JOIN users u ON u.id=n.author_id WHERE n.status='published' ORDER BY n.published_at DESC LIMIT 100").all();
+    return json({success:true,articles:result.results});
+  }
+  if (path === "/api/staff-news" && method === "POST") {
+    if(!authUser || !["moderator","admin","super_admin"].includes(authUser.role)) return json({error:"Staff permissions required"},403);
+    const data=await bodyOf(request),title=String(data?.title||"").trim(),summary=String(data?.summary||"").trim(),body=String(data?.body||"").trim();
+    const coverImageUrl=String(data?.coverImageUrl||"").trim(),sourceUrl=String(data?.sourceUrl||"").trim();
+    if(!validText(title,160)||!validText(body,15000)||summary.length>500) return json({error:"Enter a headline and article body within the allowed limits"},400);
+    if(coverImageUrl && (!/^https:\/\//i.test(coverImageUrl)||coverImageUrl.length>1000)) return json({error:"Cover image must be an HTTPS URL"},400);
+    if(sourceUrl && (!/^https:\/\//i.test(sourceUrl)||sourceUrl.length>1000)) return json({error:"Source must be an HTTPS URL"},400);
+    const id=makeId(),created=now();
+    await db.prepare("INSERT INTO staff_news (id,author_id,title,summary,body,cover_image_url,source_url,status,created_at,updated_at,published_at) VALUES (?,?,?,?,?,?,?,'published',?,?,?)").bind(id,authUser.id,title,summary,body,coverImageUrl,sourceUrl,created,created,created).run();
+    await audit(authUser,"staff_news_published","staff_news",id,{title});
+    return json({success:true,id},201);
+  }
+  const staffNewsMatch=path.match(/^\/api\/staff-news\/([^/]+)$/);
+  if(staffNewsMatch && method==="DELETE"){
+    if(!authUser || !["moderator","admin","super_admin"].includes(authUser.role)) return json({error:"Staff permissions required"},403);
+    const item=await db.prepare("SELECT id,author_id AS authorId FROM staff_news WHERE id=?").bind(staffNewsMatch[1]).first();
+    if(!item)return json({error:"Article not found"},404);
+    if(item.authorId!==authUser.id && !["admin","super_admin"].includes(authUser.role))return json({error:"You can only remove your own articles"},403);
+    await db.prepare("DELETE FROM staff_news WHERE id=?").bind(item.id).run();
+    await audit(authUser,"staff_news_deleted","staff_news",item.id);
+    return json({success:true});
   }
 
   if (path === "/api/auth/register" && method === "POST") {

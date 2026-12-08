@@ -29,6 +29,16 @@ The first start creates the MinIO bucket. Local database state lives in `anime-n
 ## Email
 New registrations queue a welcome email. The dispatcher checks the outbox every 15 seconds by default. Failed deliveries retry with exponential backoff; after eight attempts they remain marked failed and visible to Super Admin. Configure SMTP before expecting delivery. Email verification and password-reset flows are separate account features and are not activated by this infrastructure release.
 
+## Multilingual API content
+
+The interface includes English, Persian, Japanese, Spanish, French, German, Portuguese, Korean and Simplified Chinese. Text returned by AniList and Jikan (such as synopses and news headlines) is translated on demand through a server-side provider and cached in the local database. Anime titles, character names, studio names and other identity fields are intentionally kept in their canonical form rather than translated as ordinary words.
+
+Configure one or both translation providers in `.env`:
+- `DEEPL_API_KEY` for Japanese, Spanish, French, German, Portuguese, Korean and Chinese.
+- `GOOGLE_TRANSLATE_API_KEY` for Persian. Persian is routed to Google Cloud Translation because it is not assumed to be available from DeepL.
+
+Translation keys are optional for startup, but translated API content requires the corresponding provider key. Never expose these keys in frontend code or commit them to Git.
+
 ## Uploads and MinIO
 Community creations are uploaded to the private MinIO bucket. Pending media is visible only to its owner or Super Admin; approved media is served publicly through the application; rejected files are deleted. The upload cap remains 50 MB. MinIO console: `http://127.0.0.1:9001`; remote access example: `ssh -L 9001:127.0.0.1:9001 user@server`. Never expose MinIO API/console publicly.
 
