@@ -11,7 +11,7 @@ mkdir -p "$BACKUP_DIR"
 
 fail(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 need(){ command -v "$1" >/dev/null 2>&1 || fail "Required command missing: $1"; }
-need openssl; need docker; need curl; need python3; need tar
+need openssl; need docker; need curl; need python3; need tar; need unzip
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required."
 [[ $EUID -eq 0 ]] || { printf 'Run with sudo: sudo bash launcher.sh\n'; exit 1; }
 
@@ -150,7 +150,7 @@ menu(){
       6) restore ;;
       7) logs ;;
       8) docker compose ps; docker stats --no-stream ;;
-      9) ${EDITOR:-nano} "$ENV_FILE"; chmod 600 "$ENV_FILE"; docker compose up -d ;;
+      9) ${EDITOR:-vi} "$ENV_FILE"; chmod 600 "$ENV_FILE"; docker compose up -d ;;
       0) exit 0 ;;
       *) echo "Invalid option." ;;
     esac
