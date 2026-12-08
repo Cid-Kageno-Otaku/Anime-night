@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Newspaper, ExternalLink, RefreshCw, PenLine, Send, Trash2 } from "lucide-react";
 import { apiRequest } from "./communityApi";
-import { translateTexts, getUiLanguage, localize } from "./i18n";
+import { translateAnimeItems, getUiLanguage, localize } from "./i18n";
 
 export function NewsCenter({ lang = "en", externalNews = [], busy = false, error = "", onRetry }) {
   const t = getUiLanguage(lang);
@@ -24,10 +24,10 @@ export function NewsCenter({ lang = "en", externalNews = [], busy = false, error
     async function run() {
       if (!articles.length || lang === "en") { setTranslated(articles); return; }
       setTranslateBusy(true);
-      const values = articles.flatMap(a => [a.title, a.summary || "", a.body || ""]);
-      const out = await translateTexts(values, lang);
+      const localized = structuredClone(articles);
+      await translateAnimeItems(localized, lang);
       if (!cancelled) {
-        setTranslated(articles.map((a, i) => ({ ...a, displayTitle: out[i*3] || a.title, displaySummary: out[i*3+1] || a.summary, displayBody: out[i*3+2] || a.body })));
+        setTranslated(localized.map(a => ({ ...a, displayTitle: a.title, displaySummary: a.summary, displayBody: a.body })));
         setTranslateBusy(false);
       }
     }
