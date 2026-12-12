@@ -90,7 +90,7 @@ Download the newest versioned GitHub Release ZIP, extract it over a backup copy 
 
 ## Security
 
-Keep `.env`, backups and `migration/` private; use unique secrets and a verified SMTP sender domain; keep MinIO private; update the OS and Docker images; test restores regularly. The application should be deployed behind HTTPS and should not expose internal service ports directly.
+The release includes a security baseline: Caddy/Node security headers, login and registration throttling, a declared request-size ceiling, unprivileged Node runtime, hashed passwords and hashed session-token storage. Caddy is the only public ingress; internal app, mailer and MinIO ports must remain private. The built-in authentication limiter is process-local and is not a replacement for a WAF or distributed rate limiting. Follow the full operator checklist in [SECURITY.md](SECURITY.md). Keep `.env`, backups and `migration/` private; use unique secrets and a verified SMTP sender domain; keep MinIO private; update the OS and Docker images; test restores regularly. Never expose internal service ports directly.
 
 
 ## Homepage banner asset
