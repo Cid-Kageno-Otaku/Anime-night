@@ -400,7 +400,3 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .language-option:active, .news-switcher button:active, .nav-item:active { transform:scale(.97); }
 .staff-news-card { transition:transform 260ms var(--ease-out),border-color 260ms ease,box-shadow 260ms ease; }
 .staff-news-card:hover { transform:translateY(-3px); border-color:rgba(167,139,250,.3); box-shadow:0 18px 45px rgba(0,0,0,.2); }
-
-
-/* Anime Moon Night homepage banner */
-.hero::before{background:linear-gradient(90deg,rgba(9,9,16,.94) 0%,rgba(9,9,16,.76) 45%,rgba(9,9,16,.35) 100%),url('/assets/anime-moon-night-hero.webp') center 43%/cover no-repeat;opacity:.82}
