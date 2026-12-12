@@ -253,6 +253,7 @@ menu(){
     printf '\n  %sMAINTENANCE%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
     printf '   %s4%s  Install / update     %s5%s  Create backup\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
     printf '   %s6%s  Restore backup       %s7%s  Live logs\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '  %s12%s  Update existing backup (overwrite)\n' "$C_GREEN" "$C_RESET"
     printf '\n  %sCONFIGURATION%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
     printf '   %s9%s  Homepage banner path\n' "$C_GREEN" "$C_RESET"
     printf '  %s10%s  Edit private .env    %s11%s  Release catalog\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
