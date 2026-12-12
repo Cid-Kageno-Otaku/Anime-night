@@ -4,5 +4,17 @@
 
 {$DOMAIN} {
   encode zstd gzip
+
+  # Browser-side defense in depth; the Node application also sets these headers.
+  header {
+    -Server
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Cross-Origin-Opener-Policy "same-origin"
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  }
+
   reverse_proxy anime-night:8787
 }

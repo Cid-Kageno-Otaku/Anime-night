@@ -15,6 +15,7 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - run: bash -n launcher.sh
       - run: node --check worker.js
       - run: node --check scripts/selfhost-server.mjs
       - run: node --check scripts/import-selfhost.mjs
