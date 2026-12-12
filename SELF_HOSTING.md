@@ -91,3 +91,8 @@ Download the newest versioned GitHub Release ZIP, extract it over a backup copy 
 ## Security
 
 Keep `.env`, backups and `migration/` private; use unique secrets and a verified SMTP sender domain; keep MinIO private; update the OS and Docker images; test restores regularly. The application should be deployed behind HTTPS and should not expose internal service ports directly.
+
+
+## Homepage banner asset
+
+The optional homepage banner is a static frontend asset, separate from member uploads. After the launcher is installed, choose **9) Show homepage banner upload location** to print the exact absolute path. Upload the file as `public/assets/anime-moon-night-hero.webp` inside the extracted application directory. Its browser path is `/assets/anime-moon-night-hero.webp`. Rebuild with `docker compose up -d --build` after adding it. Do not upload it to D1, SQLite, MinIO or R2.

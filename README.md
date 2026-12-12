@@ -120,7 +120,7 @@ flowchart TB
 
 ### Self-hosting and migration
 
-The self-hosted runtime and deployment guidance are documented in [SELF_HOSTING.md](./SELF_HOSTING.md). It uses Docker Compose, a persistent local database and MinIO for uploaded files, with Caddy handling HTTPS. Once the target server and its environment configuration are ready, the stack can be started and maintained without a Cloudflare account.
+The self-hosted runtime and deployment guidance are documented in [SELF_HOSTING.md](./SELF_HOSTING.md). The launcher also provides a dedicated menu item to show the homepage banner upload path; see [HOMEPAGE_BANNER.md](./HOMEPAGE_BANNER.md). It uses Docker Compose, a persistent local database and MinIO for uploaded files, with Caddy handling HTTPS. Once the target server and its environment configuration are ready, the stack can be started and maintained without a Cloudflare account.
 
 The migration scripts support exporting Cloudflare data and importing it into the self-hosted environment:
 
