@@ -1,34 +1,31 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "https://anime-night.cidkageno2006129.workers.dev").replace(/\/$/, "");
-
-function proxyImages(value) {
-  if (Array.isArray(value)) return value.map(proxyImages);
-  if (!value || typeof value !== "object") {
-    if (typeof value === "string" && value.startsWith("https://")) {
-      try {
-        const imageUrl = new URL(value);
-        if (/^s[0-9]+[.]anilist[.]co$/i.test(imageUrl.hostname)) {
-          return `${API_BASE}/api/catalog/image?url=${encodeURIComponent(value)}`;
-        }
-      } catch {}
-    }
-    return value;
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, proxyImages(child)]));
-}
+const ANILIST_GRAPHQL_URL = "https://graphql.anilist.co";
 
 async function graph(query, variables = {}) {
-  const response = await fetch(`${API_BASE}/api/catalog/anilist`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ query, variables })
-  });
-  if (!response.ok) {
-    if (response.status === 429) throw new Error("Anime catalogue is busy. Please wait a moment and try again.");
-    throw new Error(`Anime catalogue request failed (${response.status}).`);
+  let response;
+  try {
+    response = await fetch(ANILIST_GRAPHQL_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({ query, variables })
+    });
+  } catch {
+    throw new Error("Could not connect directly to AniList. Check the browser connection and try again.");
   }
+
+  if (!response.ok) {
+    if (response.status === 429) throw new Error("AniList is busy. Please wait a moment and try again.");
+    throw new Error(`AniList catalogue request failed (${response.status}).`);
+  }
+
   const json = await response.json();
-  if (json.errors?.length) throw new Error(json.errors[0].message || "Anime catalogue query failed.");
-  return proxyImages(json.data);
+  if (json.errors?.length) {
+    throw new Error(json.errors[0].message || "AniList catalogue query failed.");
+  }
+  if (!json.data) throw new Error("AniList returned an empty catalogue response.");
+  return json.data;
 }
 
 const MEDIA_FIELDS = `
