@@ -75,17 +75,38 @@ authenticate(){
   fail "Too many failed attempts."
 }
 backup(){
+  local mode="${1:-create}" app_id minio_id tmp
   mkdir -p "$BACKUP_DIR"
-  local stamp app_id minio_id
-  stamp="$(date -u +%Y%m%d-%H%M%S)"
+  if [[ "$mode" == "create" && -e "$BACKUP_DIR/moon-night-db-latest.tar.gz" ]]; then
+    fail "A current backup already exists. Choose Update backup (12) to replace it."
+  fi
+  [[ "$mode" == "create" || "$mode" == "--overwrite" ]] || fail "Unknown backup mode."
+  [[ -f "$ENV_FILE" ]] || fail "Private .env file is missing."
   app_id="$(docker compose ps -q anime-night)"
   minio_id="$(docker compose ps -q minio)"
   [[ -n "$app_id" && -n "$minio_id" ]] || fail "Start the stack before creating a backup."
-  docker run --rm --volumes-from "$app_id" -v "$BACKUP_DIR:/backup" alpine:3.20 sh -c "tar czf /backup/moon-night-db-$stamp.tar.gz -C /data ."
-  docker run --rm --volumes-from "$minio_id" -v "$BACKUP_DIR:/backup" alpine:3.20 sh -c "tar czf /backup/moon-night-media-$stamp.tar.gz -C /data ."
-  cp "$ENV_FILE" "$BACKUP_DIR/env-$stamp.private"
-  chmod 600 "$BACKUP_DIR"/*
-  echo "Backup completed: $BACKUP_DIR (database, media and private environment)"
+  tmp="$(mktemp -d "$BACKUP_DIR/.backup.XXXXXX")"
+  if ! docker run --rm --volumes-from "$app_id" -v "$tmp:/backup" alpine:3.20 sh -c "tar czf /backup/moon-night-db-latest.tar.gz -C /data ." ||
+     ! docker run --rm --volumes-from "$minio_id" -v "$tmp:/backup" alpine:3.20 sh -c "tar czf /backup/moon-night-media-latest.tar.gz -C /data ." ||
+     ! cp "$ENV_FILE" "$tmp/env-latest.private"; then
+    rm -rf "$tmp"
+    fail "Backup failed. The previous backup, if any, was kept."
+  fi
+  chmod 600 "$tmp"/*
+  mv -f "$tmp/moon-night-db-latest.tar.gz" "$BACKUP_DIR/moon-night-db-latest.tar.gz"
+  mv -f "$tmp/moon-night-media-latest.tar.gz" "$BACKUP_DIR/moon-night-media-latest.tar.gz"
+  mv -f "$tmp/env-latest.private" "$BACKUP_DIR/env-latest.private"
+  rmdir "$tmp"
+  ok "Backup saved/updated in one fixed set of files: $BACKUP_DIR"
+}
+update_backup(){
+  [[ -f "$BACKUP_DIR/moon-night-db-latest.tar.gz" && -f "$BACKUP_DIR/moon-night-media-latest.tar.gz" && -f "$BACKUP_DIR/env-latest.private" ]] ||
+    fail "No complete current backup exists. Use Create backup (5) first."
+  if confirm_action "Replace the existing backup with the current database and media?" UPDATE; then
+    backup --overwrite
+  else
+    warn "Backup update cancelled."
+  fi
 }
 restore(){
   echo "Available database backups:"
@@ -151,7 +172,7 @@ PY
   echo "Selected release: $version"
   read -rp "Type INSTALL to continue: " confirm
   [[ "$confirm" == "INSTALL" ]] || { echo "Cancelled."; return 0; }
-  if docker compose ps -q anime-night | grep -q .; then backup; fi
+  if docker compose ps -q anime-night | grep -q .; then backup --overwrite; fi
   mkdir -p "$tmp/rollback"
   cp -a "$ROOT/." "$tmp/rollback/"
   cp "$ENV_FILE" "$tmp/env.keep"; cp "$AUTH_FILE" "$tmp/auth.keep"
@@ -232,12 +253,13 @@ menu(){
     printf '\n  %sMAINTENANCE%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
     printf '   %s4%s  Install / update     %s5%s  Create backup\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
     printf '   %s6%s  Restore backup       %s7%s  Live logs\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '  %s12%s  Update existing backup (overwrite)\n' "$C_GREEN" "$C_RESET"
     printf '\n  %sCONFIGURATION%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
     printf '   %s9%s  Homepage banner path\n' "$C_GREEN" "$C_RESET"
     printf '  %s10%s  Edit private .env    %s11%s  Release catalog\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
     line
     printf '   %s0%s  Exit\n\n' "$C_YELLOW" "$C_RESET"
-    read -rp "  Select an action [0-11]: " choice
+    read -rp "  Select an action [0-12]: " choice
     case "$choice" in
       1) title "Starting services"; docker compose up -d --build; pause ;;
       2) if confirm_action "Stop all Anime Moon Night services?" STOP; then docker compose stop; else warn "Cancelled."; fi; pause ;;
@@ -250,6 +272,7 @@ menu(){
       9) show_banner_path; pause ;;
       10) ${EDITOR:-vi} "$ENV_FILE"; chmod 600 "$ENV_FILE"; docker compose up -d; pause ;;
       11) ${EDITOR:-vi} "$ROOT/release-catalog.json"; python3 -m json.tool "$ROOT/release-catalog.json" >/dev/null && ok "Release catalog JSON is valid." || err "Invalid JSON; fix catalog before updating."; pause ;;
+      12) update_backup; pause ;;
       0) printf '\n  Goodbye.\n'; exit 0 ;;
       *) err "Invalid option."; sleep 1 ;;
     esac
