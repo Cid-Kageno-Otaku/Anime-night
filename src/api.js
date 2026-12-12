@@ -1,4 +1,4 @@
-const ANILIST_GRAPHQL_URL = import.meta.env.DEV ? "https://graphql.anilist.co" : "/api/catalog/anilist";
+const ANILIST_GRAPHQL_URL = "https://graphql.anilist.co";
 
 async function graph(query, variables = {}) {
   let response;
@@ -12,7 +12,7 @@ async function graph(query, variables = {}) {
       body: JSON.stringify({ query, variables })
     });
   } catch {
-    throw new Error(import.meta.env.DEV ? "Could not connect to AniList from the development browser." : "Could not reach the Anime Night catalogue gateway. Please try again shortly.");
+    throw new Error("Could not connect directly to AniList. Check your connection or try again shortly.");
   }
 
   if (!response.ok) {
