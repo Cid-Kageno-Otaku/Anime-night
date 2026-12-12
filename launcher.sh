@@ -177,19 +177,19 @@ PY
 logs(){ docker compose logs --tail=150 -f anime-night mailer email-dispatcher caddy; }
 # Lightweight terminal UI: ANSI colors when supported; plain text fallback for logs/non-TTY use.
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-  C_RESET=$'\\033[0m'; C_BOLD=$'\\033[1m'; C_DIM=$'\\033[2m'
-  C_PURPLE=$'\\033[38;5;141m'; C_CYAN=$'\\033[38;5;81m'
-  C_GREEN=$'\\033[38;5;114m'; C_YELLOW=$'\\033[38;5;221m'
-  C_RED=$'\\033[38;5;203m'; C_WHITE=$'\\033[97m'
+  C_RESET=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
+  C_PURPLE=$'\033[38;5;141m'; C_CYAN=$'\033[38;5;81m'
+  C_GREEN=$'\033[38;5;114m'; C_YELLOW=$'\033[38;5;221m'
+  C_RED=$'\033[38;5;203m'; C_WHITE=$'\033[97m'
 else
   C_RESET=""; C_BOLD=""; C_DIM=""; C_PURPLE=""; C_CYAN=""
   C_GREEN=""; C_YELLOW=""; C_RED=""; C_WHITE=""
 fi
-line(){ printf '%s\\n' "${C_DIM}----------------------------------------------------------------------------${C_RESET}"; }
-title(){ printf '\\n%s%s  %s%s\\n' "$C_BOLD$C_PURPLE" "$APP_NAME" "$1" "$C_RESET"; }
-ok(){ printf '  %s[OK]%s %s\\n' "$C_GREEN" "$C_RESET" "$*"; }
-warn(){ printf '  %s[! ]%s %s\\n' "$C_YELLOW" "$C_RESET" "$*"; }
-err(){ printf '  %s[ERR]%s %s\\n' "$C_RED" "$C_RESET" "$*"; }
+line(){ printf '%s\n' "${C_DIM}----------------------------------------------------------------------------${C_RESET}"; }
+title(){ printf '\n%s%s  %s%s\n' "$C_BOLD$C_PURPLE" "$APP_NAME" "$1" "$C_RESET"; }
+ok(){ printf '  %s[OK]%s %s\n' "$C_GREEN" "$C_RESET" "$*"; }
+warn(){ printf '  %s[! ]%s %s\n' "$C_YELLOW" "$C_RESET" "$*"; }
+err(){ printf '  %s[ERR]%s %s\n' "$C_RED" "$C_RESET" "$*"; }
 pause(){ read -rp "  Press Enter to return to menu..." _; }
 confirm_action(){
   local prompt="$1" expected="$2" answer
@@ -198,15 +198,15 @@ confirm_action(){
 }
 show_banner_path(){
   title "Homepage banner"
-  printf '  Upload the banner to this exact file:\\n\\n'
-  printf '  %s%s%s\\n' "$C_CYAN" "$ROOT/public/assets/anime-moon-night-hero.webp" "$C_RESET"
-  printf '\\n  Public URL: /assets/anime-moon-night-hero.webp\\n'
-  printf '  Then rebuild: docker compose up -d --build\\n'
+  printf '  Upload the banner to this exact file:\n\n'
+  printf '  %s%s%s\n' "$C_CYAN" "$ROOT/public/assets/anime-moon-night-hero.webp" "$C_RESET"
+  printf '\n  Public URL: /assets/anime-moon-night-hero.webp\n'
+  printf '  Then rebuild: docker compose up -d --build\n'
 }
 show_status(){
   title "Service status"
   docker compose ps
-  printf '\\n'
+  printf '\n'
   if docker compose ps -q anime-night | grep -q .; then
     docker stats --no-stream --format '  {{.Name}}  CPU {{.CPUPerc}}  RAM {{.MemUsage}}' 2>/dev/null || true
   else
@@ -216,27 +216,27 @@ show_status(){
 menu(){
   while true; do
     if [[ -t 1 ]]; then clear 2>/dev/null || true; fi
-    printf '%s\\n' "$C_PURPLE"
-    printf '   █████╗ ███╗   ██╗██╗███╗   ███╗███████╗\\n'
-    printf '  ██╔══██╗████╗  ██║██║████╗ ████║██╔════╝\\n'
-    printf '  ███████║██╔██╗ ██║██║██╔████╔██║█████╗  \\n'
-    printf '  ██╔══██║██║╚██╗██║██║██║╚██╔╝██║██╔══╝  \\n'
-    printf '  ██║  ██║██║ ╚████║██║██║ ╚═╝ ██║███████╗\\n'
-    printf '  ╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝╚═╝     ╚═╝╚══════╝\\n'
-    printf '%s%s  %s%s\\n' "$C_BOLD$C_WHITE" "$APP_NAME" "$C_DIM" "NIGHTFALL • SELF-HOSTED CONTROL CENTER"
-    printf '%s\\n' "$C_RESET"
+    printf '%s\n' "$C_PURPLE"
+    printf '   █████╗ ███╗   ██╗██╗███╗   ███╗███████╗\n'
+    printf '  ██╔══██╗████╗  ██║██║████╗ ████║██╔════╝\n'
+    printf '  ███████║██╔██╗ ██║██║██╔████╔██║█████╗  \n'
+    printf '  ██╔══██║██║╚██╗██║██║██║╚██╔╝██║██╔══╝  \n'
+    printf '  ██║  ██║██║ ╚████║██║██║ ╚═╝ ██║███████╗\n'
+    printf '  ╚═╝  ╚═╝╚═╝  ╚═══╝╚═╝╚═╝     ╚═╝╚══════╝\n'
+    printf '%s%s  %s%s\n' "$C_BOLD$C_WHITE" "$APP_NAME" "$C_DIM" "NIGHTFALL • SELF-HOSTED CONTROL CENTER"
+    printf '%s\n' "$C_RESET"
     line
-    printf '  %sSERVICES%s\\n' "$C_BOLD$C_CYAN" "$C_RESET"
-    printf '   %s1%s  Start services       %s2%s  Stop services\\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
-    printf '   %s3%s  Restart services     %s8%s  Status & resources\\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
-    printf '\\n  %sMAINTENANCE%s\\n' "$C_BOLD$C_CYAN" "$C_RESET"
-    printf '   %s4%s  Install / update     %s5%s  Create backup\\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
-    printf '   %s6%s  Restore backup       %s7%s  Live logs\\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
-    printf '\\n  %sCONFIGURATION%s\\n' "$C_BOLD$C_CYAN" "$C_RESET"
-    printf '   %s9%s  Homepage banner path\\n' "$C_GREEN" "$C_RESET"
-    printf '  %s10%s  Edit private .env    %s11%s  Release catalog\\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '  %sSERVICES%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
+    printf '   %s1%s  Start services       %s2%s  Stop services\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '   %s3%s  Restart services     %s8%s  Status & resources\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '\n  %sMAINTENANCE%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
+    printf '   %s4%s  Install / update     %s5%s  Create backup\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '   %s6%s  Restore backup       %s7%s  Live logs\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
+    printf '\n  %sCONFIGURATION%s\n' "$C_BOLD$C_CYAN" "$C_RESET"
+    printf '   %s9%s  Homepage banner path\n' "$C_GREEN" "$C_RESET"
+    printf '  %s10%s  Edit private .env    %s11%s  Release catalog\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$C_RESET"
     line
-    printf '   %s0%s  Exit\\n\\n' "$C_YELLOW" "$C_RESET"
+    printf '   %s0%s  Exit\n\n' "$C_YELLOW" "$C_RESET"
     read -rp "  Select an action [0-11]: " choice
     case "$choice" in
       1) title "Starting services"; docker compose up -d --build; pause ;;
@@ -250,7 +250,7 @@ menu(){
       9) show_banner_path; pause ;;
       10) ${EDITOR:-vi} "$ENV_FILE"; chmod 600 "$ENV_FILE"; docker compose up -d; pause ;;
       11) ${EDITOR:-vi} "$ROOT/release-catalog.json"; python3 -m json.tool "$ROOT/release-catalog.json" >/dev/null && ok "Release catalog JSON is valid." || err "Invalid JSON; fix catalog before updating."; pause ;;
-      0) printf '\\n  Goodbye.\\n'; exit 0 ;;
+      0) printf '\n  Goodbye.\n'; exit 0 ;;
       *) err "Invalid option."; sleep 1 ;;
     esac
   done
