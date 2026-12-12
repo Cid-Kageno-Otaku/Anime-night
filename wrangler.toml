@@ -15,6 +15,10 @@ binding = "DB"
 database_name = "anime-night-db"
 database_id = "c88c1e23-616e-488c-8207-9696fa565080"
 
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "c88c1e23-616e-488c-8207-9696fa565080"
+
 [observability]
 enabled = true
 head_sampling_rate = 1.0

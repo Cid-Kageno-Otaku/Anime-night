@@ -5,7 +5,7 @@
 @media(max-width:560px){.breadcrumb span,.breadcrumb svg{display:none}.topbar{padding:0 13px}.page-content{padding:20px 14px 35px}.hero{min-height:365px;padding:28px 22px;align-items:flex-start}.hero-content{max-width:100%}.hero h1{font-size:39px}.hero-content>p{max-width:300px;font-size:12px}.hero-art{width:100%;height:170px;top:auto;bottom:-30px;right:0;opacity:.55}.rtl .hero-art{left:0}.hero-poster{width:85px;height:120px}.hero-poster-back{transform:translate(40px,0) rotate(11deg)}.hero-poster-front{transform:translate(-20px,0) rotate(-8deg)}.floating-tag{bottom:35px;right:15px;font-size:8px}.rtl .floating-tag{right:auto;left:15px}.quick-search{gap:8px;padding:8px 8px 8px 12px}.quick-search input{font-size:10px}.quick-search button{padding:9px;font-size:9px}.poster-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.section-heading h2{font-size:16px}.section-heading p{font-size:9px}.text-link{font-size:9px}.genre-grid{grid-template-columns:repeat(2,1fr);gap:8px}.genre-chip{padding:13px 10px;font-size:10px}.news-grid{grid-template-columns:1fr}.news-image{height:165px}.page-title h1{font-size:28px}.page-title>p{line-height:1.7}.search-field{gap:7px}.search-field button{padding:9px;font-size:9px}.filter-tabs button{font-size:10px}.footer{font-size:8px;justify-content:center}.detail-modal{max-height:94vh}.modal-backdrop{padding:10px}.detail-banner{height:145px}.detail-main{padding:0 16px;gap:13px;margin-top:-48px}.detail-cover{width:92px;height:135px}.detail-title-block{padding-top:52px}.detail-title-block h2{font-size:16px}.detail-title-block .eyebrow{font-size:7px}.detail-actions .primary-btn,.detail-actions .ghost-btn{font-size:8px;padding:7px}.detail-stats{padding:18px 15px;gap:6px}.detail-stats>div{padding:8px 6px;grid-template-columns:15px 1fr}.detail-stats small{font-size:8px}.detail-stats strong{font-size:10px}.detail-body{padding:0 16px 20px}.character-card{gap:9px;padding:8px}.character-card>img{width:62px;height:80px}.character-copy h3{font-size:10px}.character-copy p{font-size:9px}.pagination{gap:10px}.pagination button{font-size:9px;padding:7px}.error-banner{font-size:9px}}
 
 
-/* Anime Night identity */
+/* Anime Moon Night identity */
 .brand-word { display:flex; align-items:center; gap:5px; letter-spacing:.03em; font-weight:900; white-space:nowrap; }
 .brand-moon { color:#b9a5ff; filter:drop-shadow(0 0 7px rgba(185,165,255,.7)); }
 .brand-mark { color:#b9a5ff; }
@@ -285,7 +285,7 @@
 .social-profile-actions{display:flex;gap:8px;flex-wrap:wrap}
 
 
-/* Anime Night motion and visual refinement */
+/* Anime Moon Night motion and visual refinement */
 :root { --motion-fast: 180ms; --motion-base: 280ms; --motion-slow: 520ms; --ease-out: cubic-bezier(.2,.75,.25,1); }
 html { scroll-behavior: smooth; }
 button, a, input, textarea, select { transition: color var(--motion-fast) ease, background var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform var(--motion-fast) var(--ease-out); }
