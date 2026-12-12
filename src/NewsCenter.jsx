@@ -36,7 +36,7 @@ export function NewsCenter({ lang = "en", externalNews = [], busy = false, error
   }, [articles, lang]);
   const shown = tab === "world" ? externalNews : translated;
   return <section className="listing-page news-center">
-    <div className="page-title"><div className="eyebrow"><span className="eyebrow-dot"/>ANIME NIGHT · NEWSROOM</div><h1>{t.news}</h1><p>{t.newsHint}</p></div>
+    <div className="page-title"><div className="eyebrow"><span className="eyebrow-dot"/>ANIME MOON NIGHT · NEWSROOM</div><h1>{t.news}</h1><p>{t.newsHint}</p></div>
     <div className="news-switcher" role="tablist" aria-label={t.news}>
       <button role="tab" aria-selected={tab==="world"} className={tab==="world"?"active":""} onClick={()=>setTab("world")}><Newspaper size={16}/>{t.animeWorldNews}<span>{externalNews.length}</span></button>
       <button role="tab" aria-selected={tab==="staff"} className={tab==="staff"?"active":""} onClick={()=>setTab("staff")}><PenLine size={16}/>{t.staffNews}<span>{articles.length}</span></button>
