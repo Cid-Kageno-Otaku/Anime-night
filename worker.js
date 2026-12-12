@@ -332,8 +332,9 @@ async function handleApi(request, env) {
       });
       const payload = await upstream.text();
       if (!upstream.ok) {
+        console.error("AniList upstream returned non-success status", { status: upstream.status, retryAfter: upstream.headers.get("retry-after") || null });
         if (cached) return new Response(cached.responseJson, { headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "public, max-age=30", "X-Catalog-Cache": "STALE" } });
-        return json({ errors: [{ message: upstream.status === 429 ? "Anime catalogue is temporarily rate-limited. Please retry shortly." : "Anime catalogue provider is temporarily unavailable." }] }, 503);
+        return new Response(JSON.stringify({ errors: [{ message: upstream.status === 429 ? "Anime catalogue is temporarily rate-limited. Please retry shortly." : "Anime catalogue provider is temporarily unavailable." }] }), { status: 503, headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders, "Cache-Control": "no-store", "X-Catalog-Provider-Status": String(upstream.status) } });
       }
       let parsed;
       try { parsed = JSON.parse(payload); } catch { return json({ errors: [{ message: "Invalid response from anime catalogue." }] }, 502); }
