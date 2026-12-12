@@ -89,11 +89,29 @@ const server=http.createServer(async(req,res)=>{
     const proto=headers.get("x-forwarded-proto")?.split(",")[0]||"http";
     const host=headers.get("x-forwarded-host")||headers.get("host")||"localhost";
     const url=new URL(req.url||"/",proto+"://"+host);
-    const init={method:req.method||"GET",headers};
+    const pathname=url.pathname;
+    const method=req.method||"GET";
+    const contentLength=Number(req.headers["content-length"]||0);
+    const maxBodyBytes=55*1024*1024;
+    if(Number.isFinite(contentLength)&&contentLength>maxBodyBytes){
+      res.writeHead(413,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"});res.end(JSON.stringify({success:false,error:"Request body too large"}));return;
+    }
+    if(rateLimited(req,pathname)){
+      res.writeHead(429,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Retry-After":"900"});res.end(JSON.stringify({success:false,error:"Too many authentication attempts. Try again later."}));return;
+    }
+    const init={method,headers};
     if(!["GET","HEAD"].includes(init.method)){init.body=req;init.duplex="half";}
     const request=new Request(url,init);
     const response=await worker.fetch(request,env);
-    res.writeHead(response.status,Object.fromEntries(response.headers.entries()));
+    const responseHeaders=Object.fromEntries(response.headers.entries());
+    responseHeaders["X-Content-Type-Options"]="nosniff";
+    responseHeaders["X-Frame-Options"]="DENY";
+    responseHeaders["Referrer-Policy"]="strict-origin-when-cross-origin";
+    responseHeaders["Permissions-Policy"]="camera=(), microphone=(), geolocation=()";
+    responseHeaders["Cross-Origin-Opener-Policy"]="same-origin";
+    if(proto==="https")responseHeaders["Strict-Transport-Security"]="max-age=31536000; includeSubDomains";
+    if(pathname.startsWith("/api/"))responseHeaders["Cache-Control"]="no-store";
+    res.writeHead(response.status,responseHeaders);
     if(!response.body||init.method==="HEAD"){res.end();return;}
     Readable.fromWeb(response.body).pipe(res);
   }catch(error){
@@ -102,6 +120,38 @@ const server=http.createServer(async(req,res)=>{
     else res.destroy(error);
   }
 });
+// Security boundary for the standalone deployment (Caddy is the only public ingress).
+const authAttempts = new Map();
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMITS = new Map([
+  ["/api/auth/login", { limit: 10, window: RATE_WINDOW_MS }],
+  ["/api/auth/register", { limit: 5, window: 60 * 60 * 1000 }]
+]);
+function clientAddress(req) {
+  // Caddy appends the actual peer address to X-Forwarded-For.
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map(x => x.trim()).filter(Boolean);
+  return forwarded.at(-1) || req.socket.remoteAddress || "unknown";
+}
+function rateLimited(req, pathname) {
+  const rule = RATE_LIMITS.get(pathname);
+  if (!rule) return false;
+  const key = pathname + ":" + clientAddress(req);
+  const now = Date.now(), previous = authAttempts.get(key);
+  if (!previous || now - previous.start >= rule.window) {
+    authAttempts.set(key, { start: now, count: 1 });
+    return false;
+  }
+  previous.count += 1;
+  return previous.count > rule.limit;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, value] of authAttempts) {
+    const rule = RATE_LIMITS.get(key.slice(0, key.indexOf(":")));
+    if (!rule || now - value.start >= rule.window) authAttempts.delete(key);
+  }
+}, 5 * 60 * 1000).unref();
+
 const port=Number(process.env.PORT||8787);
 server.listen(port,"0.0.0.0",()=>console.log("Anime Night standalone Node server listening on "+port));
 function shutdown(){server.close(()=>{try{sqlite.close();}finally{process.exit(0);}});}
