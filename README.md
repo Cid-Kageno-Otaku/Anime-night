@@ -180,3 +180,9 @@ See [SECURITY.md](SECURITY.md) for the self-hosted security controls, operator c
 ## Trademark and brand
 
 The MIT License covers the source code, not the project's name, logo, icons, or other branding. See [TRADEMARKS.md](TRADEMARKS.md) for the rules on attribution, forks, and brand use.
+
+## Related project
+
+**Native Android app:** [MoonNight.anime](https://github.com/Cid-Kageno-Otaku/MoonNight.anime)
+
+The Android companion app is maintained in a separate repository. Visit it to explore the native Kotlin/Jetpack Compose client and its development.
