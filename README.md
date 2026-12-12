@@ -1,16 +1,16 @@
-# Anime Night
+# Anime Moon Night
 
-**Anime Night is a bilingual (Persian/English) anime discovery and community platform.** It brings anime discovery, personal watchlists, discussion spaces, creator content, video feeds and social interaction together in one connected environment.
+**Anime Moon Night is a bilingual (Persian/English) anime discovery and community platform.** It brings anime discovery, personal watchlists, discussion spaces, creator content, video feeds and social interaction together in one connected environment.
 
 The project is built around a simple idea: anime fans should be able to discover something new, keep track of what they watch, share opinions and creations, and build a community around the series and characters they love — without splitting those activities across unrelated services.
 
-Anime Night combines information from established anime data providers with member-created content. Its React-based interface communicates with a backend API that handles accounts, permissions, community data and media workflows. The application is designed to run on Cloudflare or on infrastructure controlled by the project operator.
+Anime Moon Night combines information from established anime data providers with member-created content. Its React-based interface communicates with a backend API that handles accounts, permissions, community data and media workflows. The application is designed to run on Cloudflare or on infrastructure controlled by the project operator.
 
-## What you can do with Anime Night
+## What you can do with Anime Moon Night
 
 ### Discover anime
 
-Explore anime through search and discovery tools, and browse information such as genres, characters and related news. Anime information is retrieved through the **AniList** catalogue API, accessed through the Anime Night server, providing a convenient starting point for finding new series and learning more about familiar titles.
+Explore anime through search and discovery tools, and browse information such as genres, characters and related news. Anime catalogue information is retrieved directly by the visitor's browser from the **AniList GraphQL API** for Discovery and homepage showcases. News, accounts and community features continue to use the Anime Moon Night backend.
 
 ### Build a personal anime space
 
@@ -18,13 +18,13 @@ Members can create accounts and maintain a personal profile with a display name,
 
 ### Take part in the community
 
-Anime Night includes shared discussion topics, replies, likes, groups and anime-specific comments. Members can discuss a series, exchange recommendations, take part in group conversations and respond to other fans.
+Anime Moon Night includes shared discussion topics, replies, likes, groups and anime-specific comments. Members can discuss a series, exchange recommendations, take part in group conversations and respond to other fans.
 
 The social area adds user discovery, following, direct one-to-one messaging, in-app notifications and `@username` mentions. These features connect discussions and people across the platform instead of leaving every interaction isolated on a separate page.
 
 ### Watch anime-related videos
 
-The Video Feed brings together videos from public YouTube channels configured by the site's administrators. It separates the experience into a **YouTube Shorts** section and an **Online Feed** for regular videos. Videos are embedded using YouTube's privacy-enhanced player; Anime Night does not download or rehost YouTube videos.
+The Video Feed brings together videos from public YouTube channels configured by the site's administrators. It separates the experience into a **YouTube Shorts** section and an **Online Feed** for regular videos. Videos are embedded using YouTube's privacy-enhanced player; Anime Moon Night does not download or rehost YouTube videos.
 
 The feed is based on public uploads available through configured channel RSS feeds. Shorts classification is best-effort because public RSS does not provide a definitive Shorts indicator, so some videos may be categorized imperfectly.
 
@@ -40,7 +40,7 @@ The frontend is responsible for the user experience: pages, navigation, forms an
 
 ```mermaid
 flowchart TD
-    U[Anime Night members] --> FE[React frontend]
+    U[Anime Moon Night members] --> FE[React frontend]
     FE --> API[Backend API]
     API --> AUTH[Authentication and permissions]
     API --> DB[(Persistent database)]
@@ -91,7 +91,7 @@ The intent is to keep privileged operations under operator control and to make m
 
 ## Architecture and deployment options
 
-Anime Night has two deployment paths:
+Anime Moon Night has two deployment paths:
 
 - **Cloudflare deployment:** the Worker API uses Cloudflare D1 for persistent relational data. Media uploads require an enabled R2 bucket and a Worker binding named `MEDIA`.
 - **Self-hosted deployment:** Docker Compose runs the application as a native Node.js service on a Linux server, with persistent SQLite storage, MinIO-compatible object storage, SMTP mail delivery with a background queue and retries, and Caddy for HTTPS. The production container does not use Wrangler or the Cloudflare Workers runtime; Cloudflare services are not required on the destination server.
@@ -107,7 +107,7 @@ flowchart TB
     end
     subgraph SH[Self-hosted deployment]
       CADDY[Caddy HTTPS reverse proxy]
-      APP[Anime Night app and API]
+      APP[Anime Moon Night app and API]
       DB[(Persistent local database)]
       MINIO[(MinIO object storage)]
       MAIL[SMTP mailer and retry queue]
@@ -137,7 +137,7 @@ On Cloudflare, creator uploads require R2 to be enabled for the account and a bu
 
 The Video Feed is populated from public YouTube channel RSS feeds. A Super Admin can manage channel sources from the Admin Panel. Use a channel ID beginning with `UC` or a channel URL in the `/channel/UC…` format. Handle URLs such as `/@channelname` are not accepted by the current source form unless the corresponding channel ID is provided.
 
-Anime Night embeds videos; it does not download or rehost them. The channel RSS feed may include both Shorts and regular uploads.
+Anime Moon Night embeds videos; it does not download or rehost them. The channel RSS feed may include both Shorts and regular uploads.
 
 ### Creator upload moderation
 
@@ -170,4 +170,4 @@ For the local Worker API and persistent self-hosted runtime, see [SELF_HOSTING.m
 - **Portability:** the application can be operated through Cloudflare or moved to infrastructure managed by its operator.
 - **Extensibility:** integrations and supporting services are structured so the platform can grow without tying the self-hosted edition to a single cloud provider.
 
-Anime Night is an evolving community project. Its goal is to become a welcoming home for anime discovery, fan discussion and creativity — shaped by the people who use it and contribute to it.
+Anime Moon Night is an evolving community project. Its goal is to become a welcoming home for anime discovery, fan discussion and creativity — shaped by the people who use it and contribute to it.
