@@ -176,3 +176,7 @@ Anime Moon Night is an evolving community project. Its goal is to become a welco
 ## Self-hosted security
 
 See [SECURITY.md](SECURITY.md) for the self-hosted security controls, operator checklist and documented limitations.
+
+## Trademark and brand
+
+The MIT License covers the source code, not the project's name, logo, icons, or other branding. See [TRADEMARKS.md](TRADEMARKS.md) for the rules on attribution, forks, and brand use.
