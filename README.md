@@ -171,3 +171,8 @@ For the local Worker API and persistent self-hosted runtime, see [SELF_HOSTING.m
 - **Extensibility:** integrations and supporting services are structured so the platform can grow without tying the self-hosted edition to a single cloud provider.
 
 Anime Moon Night is an evolving community project. Its goal is to become a welcoming home for anime discovery, fan discussion and creativity — shaped by the people who use it and contribute to it.
+
+
+## Self-hosted security
+
+See [SECURITY.md](SECURITY.md) for the self-hosted security controls, operator checklist and documented limitations.
